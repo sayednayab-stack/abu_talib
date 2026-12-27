@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { calm, clamp, ease, type View } from './engine';
-import { M, at, block, can, crystal, floor, fused, group, header, halo, led, lights, motor, print, prop, puffs, qfp, rod, screw, smd, solid, spring, wire } from './parts';
+import { breath, calm, clamp, ease, type View } from './engine';
+import { M, at, block, can, crystal, floor, fused, group, header, halo, led, lights, motor, print, prop, puffs, qfp, rod, screw, smd, solid, spring, wire, compact } from './parts';
 
 const REACH = 84;
 const CORNERS = [[1, 1], [1, -1], [-1, -1], [-1, 1]];
@@ -16,11 +16,11 @@ export interface Flight extends View {
   apart: (on: boolean) => void;
 }
 /** A drone that levels itself: gusts push it, the four motors push back */
-export function flight(meters: HTMLElement[], tags: HTMLElement[]): Flight {
+export async function flight(meters: HTMLElement[], tags: HTMLElement[]): Promise<Flight> {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 10, 1500);
   lights(scene, 170);
-  const shade = floor(1200, 0.42);
+  const shade = floor(620, 0.42);
   shade.position.y = -74;
   scene.add(shade);
 
@@ -31,12 +31,14 @@ export function flight(meters: HTMLElement[], tags: HTMLElement[]): Flight {
     module('MOTION', [[qfp(6, 6), 0, 0], [smd(2.6, M.brown), -9, 0], [smd(2.6, M.brown), 9, 0], [smd(2.6), 0, 9]]),
     module('RADIO', [[solid(block(17, 2.6, 13, 0.4), M.steel), 0, -4], [header(5), 0, 9.5], [power.g, 12, 4]]),
   ];
+  await breath();
   // The crystal belongs beside the processor, not on it
   const xtal = stack[1].children[3];
   xtal.scale.setScalar(0.55);
   xtal.position.set(0, 0.8, 11.5);
   const posts = CORNERS.map(([a, b]) => at(solid(rod(1.5, 1, 16), M.gold), a * 15.5, 0, b * 15.5));
 
+  await breath();
   const armShape = new THREE.Shape();
   armShape.moveTo(12, -9); armShape.lineTo(REACH - 16, -5); armShape.lineTo(REACH - 9, -11); armShape.lineTo(REACH + 8, -11); armShape.lineTo(REACH + 12, 0); armShape.lineTo(REACH + 8, 11); armShape.lineTo(REACH - 9, 11); armShape.lineTo(REACH - 16, 5); armShape.lineTo(12, 9);
   const armGeo = new THREE.ExtrudeGeometry(armShape, { depth: 4, bevelSize: 0.5, bevelThickness: 0.5, bevelSegments: 2 });
@@ -46,6 +48,7 @@ export function flight(meters: HTMLElement[], tags: HTMLElement[]): Flight {
     solid(block(52, 3, 52, 1), M.carbon), at(solid(block(30, 13, 58, 2), M.white), 0, -9, 0), at(solid(block(31, 13.4, 5, 0.6), M.gold), 0, -9, 12),
     ...CORNERS.map(([a, b]) => at(screw(2.4), a * 22, 1.5, b * 22)),
   );
+  await breath();
   const rotors = angles.map((r, i) => {
     const m = motor(10, 10);
     const p = prop(37, 3, (i % 2 ? M.gold : M.white) as THREE.MeshStandardMaterial, i % 2 ? 1 : -1);
@@ -53,9 +56,11 @@ export function flight(meters: HTMLElement[], tags: HTMLElement[]): Flight {
     const g = at(group(m.g, p.g), Math.cos(r) * REACH, 3, -Math.sin(r) * REACH);
     return { g, m, p, x: Math.cos(r), z: -Math.sin(r), dir: i % 2 ? 1 : -1, thrust: spring(0, 520, 40) };
   });
+  await breath();
   const drone = group(frame, ...stack, ...posts, ...rotors.map((r) => r.g));
   scene.add(drone);
 
+  await breath();
   // Three wires to every motor, lights under the arms, and the wind itself
   angles.forEach((r) => [-2.2, 0, 2.2].forEach((o, i) => {
     const w = wire(['#c9332a', '#20242c', '#d9a93a'][i], 0.85);
@@ -75,8 +80,12 @@ export function flight(meters: HTMLElement[], tags: HTMLElement[]): Flight {
   const wind = puffs(90, '#e6eeff', 13, 0.5, 1.1, 0);
   scene.add(wind.o);
 
+  await breath();
+  compact(scene, [drone, ...stack, ...posts, ...rotors.flatMap((r) => [r.m.spin, ...r.p.g.children])]);
+
   let [apart, open, pitch, roll, wp, wr, lx, ly, gust] = [false, 0, 0, 0, 0, 0, 0, 0, 2.5];
   let known = false;
+  let labelled = true;
   let [dx, dz, vx, vz] = [0, 0, 0, 0];
   const lift = stack.map((_, i) => spring(0, 70 - i * 8, 11));
   const v = new THREE.Vector3();
@@ -159,13 +168,15 @@ export function flight(meters: HTMLElement[], tags: HTMLElement[]): Flight {
       camera.lookAt(0, 4 + e * 5, 0);
       camera.updateMatrixWorld();
       drone.updateMatrixWorld();
-      tags.forEach((el, i) => {
+      const shown = clamp(e * 4 - 3, 0, 1);
+      if (shown || labelled) tags.forEach((el, i) => {
         if (!el) return;
         const c = el.parentElement!;
         stack[i].localToWorld(v.set(21, 0, 0)).project(camera);
         el.style.transform = `translate(${(((v.x + 1) / 2) * c.clientWidth).toFixed(1)}px, ${(((1 - v.y) / 2) * c.clientHeight).toFixed(1)}px) translateY(-50%)`;
-        el.style.opacity = String(clamp(e * 4 - 3, 0, 1));
+        el.style.opacity = String(shown);
       });
+      labelled = shown > 0;
     },
   };
 }

@@ -7,23 +7,34 @@ const std = (color: string, roughness: number, metalness = 0, more: THREE.MeshSt
 /** Real surfaces are never perfectly smooth. The relief is worked out from the shape itself, so it needs no pictures. */
 const RELIEF = {
   /** Moulded plastic */
-  grain: 'float h = n3(vP * 4.0) * 0.05 + n3(vP * 9.0) * 0.03; h *= smoothstep(0.9, 0.2, length(fwidth(vP * 4.0)));',
+  grain: 'float h = texture2D(speck, (vP.xy + vP.zz * vec2(0.71, 0.37)) * 0.04).r * 0.01;',
   /** Layers of a 3D print */
   layers: 'float z = vP.z / 0.85; float h = abs(fract(z) - 0.5) * 0.17 * smoothstep(0.75, 0.2, fwidth(z));',
   /** Carbon fibre cloth */
   weave: 'vec2 c = floor(vP.xz / 1.9); float w = step(1.5, mod(c.x + c.y, 4.0)); float k = smoothstep(0.9, 0.25, length(fwidth(vP.xz / 1.9))); diffuseColor.rgb *= mix(1.0, mix(0.45, 1.9, w), k); vec2 f = fract(vP.xz / 1.9) - 0.5; float h = -(w > 0.5 ? f.x * f.x : f.y * f.y) * 0.5 * k;',
   /** Metal that was turned or brushed */
-  brushed: 'float h = n3(vec3(vP.x * 0.5, vP.y * 9.0, vP.z * 9.0)) * 0.03 * smoothstep(0.8, 0.2, length(fwidth(vP.yz * 9.0)));',
+  brushed: 'float h = texture2D(speck, vec2(vP.x * 0.004, (vP.y + vP.z) * 0.07)).r * 0.0012;',
 };
+let specks: THREE.Texture;
+/** Fine random grain, made once and shared */
+function speck() {
+  if (specks) return specks;
+  specks = sheet(128, 128, (q) => {
+    const d = q.createImageData(128, 128);
+    for (let i = 0; i < d.data.length; i++) d.data[i] = i % 4 === 3 ? 255 : Math.random() * 255;
+    q.putImageData(d, 0, 0);
+  }, false);
+  specks.wrapS = specks.wrapT = THREE.RepeatWrapping;
+  return specks;
+}
 function relief<T extends THREE.MeshStandardMaterial>(m: T, kind: keyof typeof RELIEF) {
   m.onBeforeCompile = (s) => {
+    s.uniforms.speck = { value: speck() };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vP;
-float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y), mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
+uniform sampler2D speck;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 { ${RELIEF[kind]}
   vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
@@ -69,7 +80,14 @@ export function solid(g: THREE.BufferGeometry, m: THREE.Material) {
   o.castShadow = o.receiveShadow = true;
   return o;
 }
-export const block = (w: number, h: number, d: number, r = 0.2) => (r ? new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d));
+const blocks = new Map<string, THREE.BufferGeometry>();
+/** Rounded block. The same size is asked for again and again, so each is worked out once. */
+export const block = (w: number, h: number, d: number, r = 0.2): THREE.BufferGeometry => {
+  const key = `${w} ${h} ${d} ${r}`;
+  let g = blocks.get(key);
+  if (!g) blocks.set(key, (g = r ? new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d)));
+  return new THREE.BufferGeometry().copy(g);
+};
 export const rod = (r: number, h: number, n = 24, top = r) => new THREE.CylinderGeometry(top, r, h, n);
 export const group = (...o: THREE.Object3D[]) => new THREE.Group().add(...o);
 export const at = <T extends THREE.Object3D>(o: T, x: number, y: number, z: number, ry = 0) => {
@@ -214,13 +232,25 @@ export function screw(r = 2.6) {
   const slot = fused([[new THREE.BoxGeometry(r * 1.15, 0.12, r * 0.24), 0, r * 0.555, 0], [new THREE.BoxGeometry(r * 0.24, 0.12, r * 1.15), 0, r * 0.555, 0]], M.black);
   return group(head, slot);
 }
+const bellMetal = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.36 });
 /** Brushless motor: slotted bell over copper windings */
 export function motor(r = 9, h = 9) {
   const spin = new THREE.Group();
   const bell = solid(rod(r, h * 0.42, 40, r * 0.94), M.black);
   bell.position.y = h * 0.86;
   const vents: Placed[] = Array.from({ length: 9 }, (_, i) => [new THREE.BoxGeometry(r * 0.42, 0.15, r * 0.2), Math.cos((i / 9) * 6.283) * r * 0.62, h * 1.075, -Math.sin((i / 9) * 6.283) * r * 0.62, 0, (i / 9) * 6.283]);
-  spin.add(bell, fused(vents, M.gold), at(solid(rod(r * 0.16, h * 0.7, 16), M.steel), 0, h * 1.25, 0));
+  // One mesh in three colours: it turns as one piece, so it is drawn as one
+  const dyed = (o: THREE.Mesh) => {
+    const c = (o.material as THREE.MeshStandardMaterial).color;
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
+    g.translate(o.position.x, o.position.y, o.position.z);
+    g.clearGroups();
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => c.toArray()).flat(), 3));
+    return g;
+  };
+  const turning = new THREE.Mesh(mergeGeometries([bell, fused(vents, M.gold), at(solid(rod(r * 0.16, h * 0.7, 16), M.steel), 0, h * 1.25, 0)].map(dyed))!, bellMetal);
+  turning.receiveShadow = true;
+  spin.add(turning);
   const coils: Placed[] = Array.from({ length: 12 }, (_, i) => [block(r * 0.4, h * 0.44, r * 0.26, 0.3), Math.cos((i / 12) * 6.283) * r * 0.68, h * 0.42, -Math.sin((i / 12) * 6.283) * r * 0.68, 0, (i / 12) * 6.283]);
   const base = solid(rod(r * 0.92, h * 0.18, 36), M.dull);
   base.position.y = h * 0.09;
@@ -301,7 +331,7 @@ export function prop(r: number, blades: number, material: THREE.MeshStandardMate
 
 /* ---- Light you can see ---- */
 let soft: THREE.Texture;
-const softDot = () => (soft ??= sheet(64, 64, (q) => {
+export const softDot = () => (soft ??= sheet(64, 64, (q) => {
   const g = q.createRadialGradient(32, 32, 0, 32, 32, 32);
   [[0, 1], [0.12, 0.7], [0.35, 0.2], [0.7, 0.04], [1, 0]].forEach(([o, v]) => g.addColorStop(o, `rgba(255,255,255,${v})`));
   q.fillStyle = g;
@@ -356,17 +386,95 @@ export function puffs(count: number, color: string, size: number, strength: numb
     },
   };
 }
-/** A wire that hangs between moving points */
+/** A wire that hangs between moving points. Its shape is rewritten in place, so nothing is thrown away while it moves. */
+const coats: Record<string, THREE.Material> = {};
 export function wire(color: string, r = 0.8) {
-  const m = solid(new THREE.BufferGeometry(), std(color, 0.55));
+  const [N, K] = [22, 6];
+  const pos = new Float32Array((N + 1) * (K + 1) * 3);
+  const nor = new Float32Array(pos.length);
+  const index: number[] = [];
+  for (let i = 0; i < N; i++) for (let j = 0; j < K; j++) {
+    const a = i * (K + 1) + j;
+    index.push(a, a + 1, a + K + 1, a + 1, a + K + 2, a + K + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+  g.setIndex(index);
+  const m = solid(g, (coats[color] ??= std(color, 0.55)));
   m.frustumCulled = false;
+  const curve = new THREE.CatmullRomCurve3();
+  const [p, q, side, up, way] = Array.from({ length: 5 }, () => new THREE.Vector3());
   return {
     m,
     lay: (points: THREE.Vector3[]) => {
-      m.geometry.dispose();
-      m.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 20, r, 6);
+      curve.points = points;
+      side.set(0, 0, 0);
+      for (let i = 0; i <= N; i++) {
+        curve.getPoint(i / N, p);
+        curve.getPoint(Math.min(1, i / N + 0.01), q);
+        if (i < N) way.subVectors(q, p).normalize();
+        // Each ring turns only as much as the wire bends
+        if (!i) side.set(Math.abs(way.y) > 0.8 ? 1 : 0, Math.abs(way.y) > 0.8 ? 0 : 1, 0);
+        side.addScaledVector(way, -side.dot(way)).normalize();
+        up.crossVectors(way, side);
+        for (let j = 0; j <= K; j++) {
+          const [c, s] = [Math.cos((j / K) * 6.28319), Math.sin((j / K) * 6.28319)];
+          const o = (i * (K + 1) + j) * 3;
+          pos[o] = p.x + (nor[o] = side.x * c + up.x * s) * r;
+          pos[o + 1] = p.y + (nor[o + 1] = side.y * c + up.y * s) * r;
+          pos[o + 2] = p.z + (nor[o + 2] = side.z * c + up.z * s) * r;
+        }
+      }
+      g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true;
     },
   };
+}
+/** Joins everything that never moves against its parent into one mesh per material. `moving` names what does move. */
+export function compact(root: THREE.Object3D, moving: THREE.Object3D[] = []) {
+  const live = new Set(moving);
+  const piles = new Map<string, { list: THREE.BufferGeometry[]; like: THREE.Mesh }>();
+  const joined: THREE.Mesh[] = [];
+  const walk = (o: THREE.Object3D, to: THREE.Matrix4) => {
+    for (const c of o.children) {
+      if (live.has(c)) {
+        compact(c, moving);
+        continue;
+      }
+      c.updateMatrix();
+      const at = to.clone().multiply(c.matrix);
+      const mesh = c as THREE.Mesh;
+      const mat = mesh.isMesh && !Array.isArray(mesh.material) ? mesh.material : null;
+      if (c.visible && mat && !mat.transparent && mesh.geometry.attributes.uv && mesh.geometry.attributes.normal) {
+        const key = `${mat.uuid}${mesh.castShadow}${mesh.receiveShadow}`;
+        const pile = piles.get(key) ?? piles.set(key, { list: [], like: mesh }).get(key)!;
+        const g = mesh.geometry.clone();
+        if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
+        for (const n of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(n) && !(n === 'color' && mat.vertexColors)) g.deleteAttribute(n);
+        g.clearGroups();
+        pile.list.push(g.applyMatrix4(at));
+        joined.push(mesh);
+      }
+      walk(c, at);
+    }
+  };
+  walk(root, new THREE.Matrix4());
+  for (const { list, like } of piles.values()) {
+    const m = new THREE.Mesh(mergeGeometries(list)!, like.material);
+    // Small parts sit inside the shadow of what carries them
+    m.geometry.computeBoundingSphere();
+    m.castShadow = like.castShadow && m.geometry.boundingSphere!.radius > 5;
+    m.receiveShadow = like.receiveShadow;
+    root.add(m);
+    list.forEach((g) => g.dispose());
+  }
+  for (const m of joined) {
+    m.geometry.dispose();
+    // Whatever still hangs on it stays; the mesh itself is drawn no more
+    if (m.children.length) m.layers.disableAll();
+    else m.removeFromParent();
+  }
 }
 /** A weight on a spring: gets there, overshoots a hair, settles */
 export function spring(value: number, stiffness: number, damping: number, limit = 1e9) {
@@ -408,11 +516,11 @@ export function lights(scene: THREE.Scene, reach: number, power = 1) {
   const key = new THREE.DirectionalLight('#fff1dc', 3.2 * power);
   key.position.set(-reach * 0.7, reach * 1.6, reach * 0.8);
   key.castShadow = true;
-  key.shadow.mapSize.set(1536, 1536);
+  key.shadow.mapSize.set(1024, 1024);
   key.shadow.camera.left = key.shadow.camera.bottom = -reach;
   key.shadow.camera.right = key.shadow.camera.top = reach;
   key.shadow.camera.far = reach * 5;
-  key.shadow.radius = 5;
+  key.shadow.radius = 3.4;
   key.shadow.normalBias = reach * 0.002;
   key.shadow.bias = -0.0004;
   const fill = new THREE.DirectionalLight('#7ea9ff', 0.9 * power);

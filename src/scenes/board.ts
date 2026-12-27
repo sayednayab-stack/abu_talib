@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { calm, clamp, ease, type View } from './engine';
-import { M, at, can, crystal, dip, floor, group, halo, header, jack, led, lights, puffs, qfp, screw, sheet, smd, solid, tact, usb } from './parts';
+import { breath, calm, clamp, ease, type View } from './engine';
+import { M, at, can, crystal, dip, floor, group, halo, header, jack, led, lights, puffs, qfp, screw, sheet, smd, solid, tact, usb, compact } from './parts';
 import { routes, type Block } from './route';
 
 const [W, D, K] = [72, 54, 24];
@@ -61,11 +61,11 @@ export interface Board extends View {
   delay: (ms: number) => void;
 }
 /** His own Arduino-style board: the parts land one by one, then the light obeys the sketch beside it */
-export function board(): Board {
+export async function board(): Promise<Board> {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(28, 1, 5, 800);
   lights(scene, 62);
-  const shade = floor(400, 0.55);
+  const shade = floor(210, 0.55);
   shade.position.y = -9;
   scene.add(shade);
   const blink = led('#ffb02e', 2.4);
@@ -76,7 +76,9 @@ export function board(): Board {
     [tact(), -17, -20], [can(3.1, 5.4), -14, 19], [can(3.1, 5.4), -14, 12], [dip(14, ['ATMEGA328P']), 14, 14.5], [usb(), -32, -15], [jack(), -30.5, 16],
     [header(6, true), 0.6, -24.4], [header(8, true), 21.4, -24.4], [header(6, true), 3, 24.4], [header(6, true), 21, 24.4], [header(3, false, 2), 30.6, -1, Math.PI / 2],
   ];
+  await breath();
   const model = group(slab(), ...list.map(([o, a, b, r]) => at(o, a, y, b, r)), at(screw(2.3), 31.5, y, -18.5));
+  await breath();
   scene.add(model);
 
   // The light really shines on the board, and every part that lands is soldered on the spot
@@ -93,12 +95,14 @@ export function board(): Board {
   model.add(cast, bloom.s, steady.s, smoke.o, sparks.o, joint.s);
   const landed = list.map(() => false);
   let [heat, warm] = [0, 0];
+  let whole = false;
 
   let ms = 500;
   let [clock, lit, turn, tip, sx, sy, grab] = [0, 0, -0.5, 0, 0, 0, false];
   return {
     scene,
     camera,
+    story: true,
     delay: (v) => (ms = v),
     fit: (a) => {
       const far = 152 * Math.max(1, 1.32 / a);
@@ -107,7 +111,7 @@ export function board(): Board {
       camera.updateMatrixWorld();
     },
     update: (dt, t, p) => {
-      list.forEach(([o, x, z], i) => {
+      if (!whole) list.forEach(([o, x, z], i) => {
         // Dropped, not faded: speed builds up on the way down and it gives one short bounce
         const f = calm ? 9 : (t - 0.25 - i * 0.12) / 0.34;
         o.visible = f > 0;
@@ -123,6 +127,11 @@ export function board(): Board {
           for (let n = 0; n < 4; n++) smoke.emit(x + (Math.random() - 0.5) * 5, 4, z + (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 6, 5 + Math.random() * 7, (Math.random() - 0.5) * 6, 1.3 + Math.random());
         }
       });
+      // Once everything is soldered on, the whole board is one piece
+      if (!whole && (calm || t > 0.25 + list.length * 0.12 + 0.6)) {
+        whole = true;
+        compact(model);
+      }
       heat = Math.max(0, heat - dt * 6);
       joint.m.opacity = heat;
       joint.s.scale.setScalar(8 + heat * 16);

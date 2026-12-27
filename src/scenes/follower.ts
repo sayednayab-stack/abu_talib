@@ -1,44 +1,63 @@
 import * as THREE from 'three';
-import { aim, calm, clamp, ease, type View } from './engine';
-import { M, at, block, can, fused, group, halo, header, led, lights, qfp, rod, screw, solid, spring } from './parts';
+import { aim, breath, calm, clamp, ease, type View } from './engine';
+import { M, at, block, can, fused, group, halo, header, led, lights, qfp, rod, screw, softDot, solid, spring, compact } from './parts';
 
 type P = [number, number];
 const [W, D] = [420, 240];
 const LANES = [-14, -7, 0, 7, 14];
 
-/** Evenly spaced points round a closed, rounded version of the drawing */
-function tidy(raw: P[]): P[] {
+/** From the wheels to the sensors */
+const ARM = 37;
+const gap = (a: P, b: P) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+
+/** Extra points on long stretches, so a quick stroke keeps its corners */
+const dense = (p: P[], loop: boolean) => p.flatMap((a, i): P[] => {
+  const b = p[i + 1] ?? (loop ? p[0] : null);
+  if (!b) return [a];
+  const n = Math.max(1, Math.round(gap(a, b) / 5));
+  return Array.from({ length: n }, (_, k): P => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+});
+/** The drawing as evenly spaced points, with only the shake of the hand taken out */
+function tidy(raw: P[], loop: boolean, rounds = 2): P[] {
   let p = raw;
-  for (let k = 0; k < 3; k++) p = p.flatMap((a, i): P[] => { const b = p[(i + 1) % p.length]; return [[a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]]; });
-  const seg = p.map((a, i) => Math.hypot(p[(i + 1) % p.length][0] - a[0], p[(i + 1) % p.length][1] - a[1]));
-  const total = seg.reduce((a, b) => a + b, 0);
-  const n = Math.max(24, Math.round(total / 3));
+  for (let k = 0; k < rounds; k++) {
+    const cut = p.flatMap((a, i): P[] => {
+      if (!loop && i === p.length - 1) return [];
+      const b = p[(i + 1) % p.length];
+      return [[a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]];
+    });
+    p = loop ? cut : [p[0], ...cut, p[p.length - 1]];
+  }
+  const q = loop ? [...p, p[0]] : p;
+  const total = q.reduce((n, v, i) => n + (i ? gap(q[i - 1], v) : 0), 0);
+  const n = Math.max(12, Math.round(total / 3));
   const out: P[] = [];
   let [i, run] = [0, 0];
-  for (let k = 0; k < n; k++) {
+  for (let k = 0; k < (loop ? n : n + 1); k++) {
     const d = (k / n) * total;
-    while (run + seg[i] < d && i < p.length - 1) run += seg[i++];
-    const t = seg[i] ? (d - run) / seg[i] : 0;
-    const b = p[(i + 1) % p.length];
-    out.push([p[i][0] + (b[0] - p[i][0]) * t, p[i][1] + (b[1] - p[i][1]) * t]);
+    while (i < q.length - 2 && run + gap(q[i], q[i + 1]) < d) run += gap(q[i], q[++i]);
+    const l = gap(q[i], q[i + 1]);
+    const t = l ? clamp((d - run) / l, 0, 1) : 0;
+    out.push([q[i][0] + (q[i + 1][0] - q[i][0]) * t, q[i][1] + (q[i + 1][1] - q[i][1]) * t]);
   }
   return out;
 }
 const START: P[] = [[-150, -40], [-120, -84], [-40, -78], [0, -30], [60, -20], [100, -78], [160, -60], [168, 20], [120, 74], [40, 52], [-20, 84], [-110, 80], [-160, 30]];
 
 export interface Follower extends View {
-  /** Drawing is switched off on touch screens until asked for, so the page can still scroll */
+  /** Drawing is switched off on touch screens until asked for (a mouse can always draw), so the page can still scroll */
   pen: (on: boolean) => void;
 }
 /** A robot that reads a line with five sensors and steers by what they see. Draw it a new line. */
-export function follower(onDrawn: () => void): Follower {
+export async function follower(onDrawn: () => void): Promise<Follower> {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 10, 2000);
   lights(scene, 240);
 
-  let line = tidy(START);
+  let line = tidy(START, true, 4);
+  let loop = true;
   let sketch: P[] | null = null;
-  let pen = matchMedia('(hover: hover)').matches;
+  let pen = false;
   const k = 4;
   const c = document.createElement('canvas');
   c.width = W * k;
@@ -63,7 +82,7 @@ export function follower(onDrawn: () => void): Follower {
       q.stroke();
     };
     q.strokeStyle = sketch ? '#d8d5ca' : '#15171c';
-    path(line, true);
+    path(line, loop);
     if (sketch) {
       q.strokeStyle = '#15171c';
       path(sketch, false);
@@ -73,11 +92,14 @@ export function follower(onDrawn: () => void): Follower {
   ink();
   const mat = solid(block(W, 3, D, 1.4), M.matte);
   mat.position.y = -1.6;
-  const top = new THREE.Mesh(new THREE.PlaneGeometry(W - 4, D - 4), new THREE.MeshStandardMaterial({ map, roughness: 0.75 }));
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(W - 4, D - 4), new THREE.MeshLambertMaterial({ map, emissive: '#5a6478', emissiveMap: map }));
   top.rotation.x = -Math.PI / 2;
   top.receiveShadow = true;
+  // Drawn first, so the base underneath it is never worked out only to be covered
+  top.renderOrder = -1;
   scene.add(mat, top);
 
+  await breath();
   // The robot faces +x
   const deck = new THREE.Shape();
   deck.moveTo(-26, -15); deck.lineTo(-20, -21); deck.lineTo(14, -21); deck.lineTo(30, -13); deck.lineTo(30, 13); deck.lineTo(14, 21); deck.lineTo(-20, 21); deck.lineTo(-26, 15);
@@ -98,6 +120,7 @@ export function follower(onDrawn: () => void): Follower {
     return axle;
   };
   const [wl, wr] = [wheel(-26), wheel(26)];
+  await breath();
   const eyes = LANES.map(() => led('#ff4a2a', 4));
   const cell = solid(block(30, 9, 17, 1.5), M.gold);
   const bot = group(
@@ -107,6 +130,7 @@ export function follower(onDrawn: () => void): Follower {
     ...[[-20, 15], [-20, -15], [9, 16.5], [9, -16.5]].map(([x, z]) => at(screw(1.7), x, 10.9, z)),
     ...eyes.map((e, i) => at(e.g, 34.6, 7.9, LANES[i])),
   );
+  await breath();
   const beams = LANES.map((z) => {
     const m = new THREE.Mesh(new THREE.CircleGeometry(3.4, 20), new THREE.MeshBasicMaterial({ color: '#ff5a36', transparent: true, opacity: 0, depthWrite: false }));
     m.rotation.x = -Math.PI / 2;
@@ -119,13 +143,14 @@ export function follower(onDrawn: () => void): Follower {
   body.add(...bot.children.filter((c) => c !== wl && c !== wr));
   bot.add(body);
   scene.add(bot);
-  const red = new THREE.PointLight('#ff4a2a', 0, 60, 1.5);
-  red.position.set(40, 6, 0);
+  const red = new THREE.Mesh(new THREE.PlaneGeometry(92, 92), new THREE.MeshBasicMaterial({ map: softDot(), color: '#ff3a1c', transparent: true, depthWrite: false }));
+  red.rotation.x = -Math.PI / 2;
+  red.position.set(40, 0.3, 0);
   const shine = halo('#ff5a36', 30);
   shine.s.position.set(37, 5, 0);
   bot.add(red, shine.s);
   const [lean, dip] = [spring(0, 210, 12), spring(0, 210, 12)];
-  let [pace, drop, bend] = [0, 0, 0];
+  let [speed, drop, bend] = [0, 0, 0];
 
   // The marker you draw with
   const marker = group(at(solid(rod(5, 58, 32), M.white), 0, 45, 0), at(solid(rod(5.3, 20, 32), M.black), 0, 84, 0), at(solid(rod(2.2, 14, 24, 5), M.black), 0, 9.5, 0), at(solid(rod(0.8, 4, 16, 2), M.rubber), 0, 1.5, 0), at(solid(rod(5.15, 9, 32), M.blue), 0, 56, 0));
@@ -134,19 +159,96 @@ export function follower(onDrawn: () => void): Follower {
   scene.add(marker);
   let raise = 1;
 
-  let [x, z, a, near, past, lost] = [0, 0, 0, 0, 0, 0];
-  const place = (i: number) => {
-    const [p, n] = [line[i % line.length], line[(i + 3) % line.length]];
-    a = Math.atan2(n[1] - p[1], n[0] - p[0]);
-    // The sensors sit ahead of the wheels, so start with them on the line
-    x = p[0] - Math.cos(a) * 28;
-    z = p[1] - Math.sin(a) * 28;
-    near = i;
-    past = lost = 0;
+  await breath();
+  compact(scene, [bot, body, wl, wr, wl.children[0], wr.children[0], marker, top]);
+
+  /* ---- Driving ---- */
+  let [x, z, a] = [0, 0, 0];
+  // Where on the line the sensors are, counted in points, and which way along it they go
+  let [on, way] = [0, 1];
+  let turn: { to: number; left: number } | null = null;
+  const point = (u: number): P => {
+    const n = line.length;
+    const v = loop ? ((u % n) + n) % n : clamp(u, 0, n - 1);
+    const i = Math.floor(v);
+    const [p, q] = [line[i], line[loop ? (i + 1) % n : Math.min(n - 1, i + 1)]];
+    return [p[0] + (q[0] - p[0]) * (v - i), p[1] + (q[1] - p[1]) * (v - i)];
   };
-  place(0);
+  const along = (u: number) => {
+    const [p, q] = [point(u - way), point(u + way)];
+    return Math.atan2(q[1] - p[1], q[0] - p[0]);
+  };
+  const wrap = (v: number) => Math.atan2(Math.sin(v), Math.cos(v));
+  /** The first point, following the line from `u`, that the sensors reach when the wheels stay where they are */
+  const reach = (u: number, dir: number) => {
+    let far = u;
+    let inside = gap(point(u), [x, z]) < ARM - 6;
+    for (let i = 1; i < line.length; i++) {
+      const d = gap(point(u + i * dir), [x, z]);
+      inside ||= d < ARM - 6;
+      if (inside && d >= ARM) return u + i * dir;
+      if (d > gap(point(far), [x, z])) far = u + i * dir;
+    }
+    return far;
+  };
+  /** Sets it down with its wheels on the start of the line and its sensors a little further along */
+  const place = () => {
+    [x, z] = line[0];
+    [way, speed, bend, turn] = [1, 0, 0, null];
+    on = reach(0, 1);
+    const p = point(on);
+    a = Math.atan2(p[1] - z, p[0] - x);
+  };
+  /** One moment of driving. The two wheels are steered so that the sensors stay on the line; the wheels trail behind,
+   *  so it gets round any corner, however sharp. Returns the forward and the turning speed. */
+  const drive = (h: number): [number, number] => {
+    if (turn) {
+      // At the end of an open line it turns on the spot and goes back
+      const w = Math.sign(turn.left) * Math.min(4.6, Math.abs(turn.left) * 7 + 0.4);
+      const step = Math.abs(w * h) > Math.abs(turn.left) ? turn.left : w * h;
+      a += step;
+      turn.left -= step;
+      if (Math.abs(turn.left) < 0.01) {
+        on = turn.to;
+        way = -way;
+        turn = null;
+      }
+      speed = 0;
+      return [0, w];
+    }
+    const left = loop ? 1e9 : (way > 0 ? line.length - 1 - on : on) * 3;
+    // It brakes for what is coming, like somebody who can see the road
+    const dir = along(on);
+    const curve = Math.max(Math.abs(wrap(dir - a)), Math.abs(wrap(along(on + way * 8) - dir)));
+    const goal = Math.min(104 * (1 - 0.62 * clamp(curve / 1.5, 0, 1)), 10 + left * 2.6);
+    speed = ease(speed, goal, goal < speed ? 9 : 2.6, h);
+    const [sx, sz] = [x + Math.cos(a) * ARM, z + Math.sin(a) * ARM];
+    const [px, pz] = point(on);
+    // It hunts a little to both sides of the line, as these robots do
+    const sway = Math.sin(on * 0.16) * 1.3 * clamp(left / 40, 0, 1);
+    const [ex, ez] = [px - Math.sin(dir) * sway - sx, pz + Math.cos(dir) * sway - sz];
+    const off = Math.hypot(ex, ez);
+    const pull = Math.min(12, 70 / Math.max(1, off));
+    const go = speed * clamp(1.4 - off / 10, 0, 1);
+    const [vx, vz] = [Math.cos(dir) * go + ex * pull, Math.sin(dir) * go + ez * pull];
+    const v = vx * Math.cos(a) + vz * Math.sin(a);
+    const w = (vz * Math.cos(a) - vx * Math.sin(a)) / ARM;
+    x += Math.cos(a) * v * h;
+    z += Math.sin(a) * v * h;
+    a += w * h;
+    on += (way * go * h) / 3;
+    if (loop) on %= line.length;
+    else if (left < 1.5) {
+      const to = reach(way > 0 ? line.length - 1 : 0, -way);
+      const p = point(to);
+      turn = { to, left: wrap(Math.atan2(p[1] - z, p[0] - x) - a) };
+    }
+    return [v, w];
+  };
+  place();
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hit = new THREE.Vector3();
+  let tip: P = [0, 0];
 
   return {
     scene,
@@ -159,83 +261,68 @@ export function follower(onDrawn: () => void): Follower {
       camera.updateMatrixWorld();
     },
     update: (dt, _t, p) => {
-      if (pen && p.down && aim(p, camera, ground, hit)) {
-        const s: P = [clamp(hit.x, -W / 2 + 26, W / 2 - 26), clamp(hit.z, -D / 2 + 26, D / 2 - 26)];
-        sketch ??= [];
-        const e = sketch[sketch.length - 1];
-        if (!e || Math.hypot(e[0] - s[0], e[1] - s[1]) > 5) {
-          sketch.push(s);
-          ink();
+      // Whatever was drawn since the last picture counts, also when the pen has been lifted again meanwhile
+      const strokes = p.trail.splice(0);
+      if (strokes.length && (pen || !p.touch)) {
+        const before = sketch?.length ?? 0;
+        for (const spot of strokes) {
+          if (!aim({ ...p, ...spot }, camera, ground, hit)) continue;
+          tip = [clamp(hit.x, -W / 2 + 26, W / 2 - 26), clamp(hit.z, -D / 2 + 26, D / 2 - 26)];
+          sketch ??= [];
+          if (!sketch.length || gap(sketch[sketch.length - 1], tip) > 4) sketch.push(tip);
         }
-      } else if (sketch) {
-        const long = sketch.reduce((n, s, i) => n + (i ? Math.hypot(s[0] - sketch![i - 1][0], s[1] - sketch![i - 1][1]) : 0), 0);
-        const ok = long > 190;
-        if (ok) line = tidy(sketch.filter((_, i) => i % 2 === 0));
+        if (sketch && sketch.length !== before) ink();
+      }
+      if (sketch && !p.down) {
+        const drawn = sketch;
         sketch = null;
+        const long = drawn.reduce((n, s, i) => n + (i ? gap(drawn[i - 1], s) : 0), 0);
+        const ok = long > 50;
+        if (ok) {
+          // Ends that nearly meet were meant to meet; any other line stays as open as it was drawn
+          loop = long > 200 && gap(drawn[0], drawn[drawn.length - 1]) < 34;
+          line = tidy(dense(drawn, loop), loop);
+        }
         ink();
         if (ok) {
-          place(0);
+          place();
           drop = 60;
-          pace = 0;
           onDrawn();
         }
       }
       raise = ease(raise, sketch ? 0 : 1, sketch ? 22 : 6, dt);
       marker.visible = raise < 0.97;
-      if (sketch) marker.position.set(hit.x, 0, hit.z);
+      if (sketch) marker.position.set(tip[0], 0, tip[1]);
       marker.position.y = raise * 90;
       // A new track: the robot is lifted over and set down on it
       drop = Math.max(0, drop - (70 - drop) * 6 * dt);
       const waiting = Boolean(sketch) || drop > 0;
-      pace = waiting ? 0 : ease(pace, 1, 2.2, dt);
-      const steps = calm || waiting || dt <= 0 ? 0 : 3;
-      const h = dt / 3;
-      let seen = [0, 0, 0, 0, 0];
-      for (let s = 0; s < Math.max(1, steps); s++) {
-        const [cos, sin] = [Math.cos(a), Math.sin(a)];
-        // Only the stretch of line around the robot counts, so crossings do not confuse it
-        const n = line.length;
-        let best = 1e9;
-        let ahead = near;
-        const spots = LANES.map((l) => [x + cos * 37 - sin * l, z + sin * 37 + cos * l]);
-        seen = [1e9, 1e9, 1e9, 1e9, 1e9];
-        for (let i = -14; i <= 22; i++) {
-          const j = (near + i + n) % n;
-          spots.forEach(([u, v], e) => (seen[e] = Math.min(seen[e], Math.hypot(line[j][0] - u, line[j][1] - v))));
-          const d = Math.hypot(line[j][0] - spots[2][0], line[j][1] - spots[2][1]);
-          if (d < best) [best, ahead] = [d, j];
-        }
-        near = ahead;
-        seen = seen.map((d) => clamp(1 - (d - 2.6) / 4.6, 0, 1));
-        const sum = seen.reduce((m, v) => m + v, 0);
-        const error = sum > 0.05 ? seen.reduce((m, v, i) => m + v * LANES[i], 0) / sum : past > 0 ? 19 : -19;
-        lost = sum > 0.05 ? 0 : lost + h;
-        if (steps) {
-          const steer = clamp(error * 0.17 + ((error - past) / h) * 0.006, -4.4, 4.4);
-          bend = ease(bend, steer, 14, h);
-          const v = 112 * pace * (1 - Math.min(0.6, Math.abs(error) * 0.034));
-          x += Math.cos(a) * v * h;
-          z += Math.sin(a) * v * h;
-          a += bend * pace * h;
-          wl.rotation.z -= ((v + bend * pace * 26) / 11.5) * h;
-          wr.rotation.z -= ((v - bend * pace * 26) / 11.5) * h;
-        }
-        past = error;
-        if (lost > 0.9) place((near + 6) % n);
+      const moving = !calm && !waiting && dt > 0;
+      let [v, w] = [0, 0];
+      for (let i = 0; moving && i < 4; i++) {
+        [v, w] = drive(dt / 4);
+        wl.rotation.z -= (((v + w * 26) / 11.5) * dt) / 4;
+        wr.rotation.z -= (((v - w * 26) / 11.5) * dt) / 4;
       }
+      bend = ease(bend, w, 12, dt);
+      // What each sensor sees is simply how close the ink is to it
+      const seen = LANES.map((l) => {
+        const eye: P = [x + Math.cos(a) * ARM - Math.sin(a) * l, z + Math.sin(a) * ARM + Math.cos(a) * l];
+        return drop > 0 ? 0 : clamp(1 - (line.reduce((m, q) => Math.min(m, gap(q, eye)), 1e9) - 2.6) / 4.6, 0, 1);
+      });
       seen.forEach((v, i) => {
         eyes[i].set(v);
         beams[i].opacity = ease(beams[i].opacity, 0.12 + v * 0.75, 20, dt);
       });
       const lit = seen.reduce((m, v) => m + v, 0) / 2;
-      red.intensity = Math.min(1, lit) * 420;
+      red.material.opacity = Math.min(1, lit) * 0.7;
       shine.m.opacity = Math.min(1, lit) * 0.4;
       // Turning leans the body outwards, speeding up and braking tips it
       const before = body.userData.v ?? 0;
-      const speed = steps ? pace * (1 - Math.min(0.6, Math.abs(past) * 0.034)) : 0;
-      body.userData.v = speed;
-      body.rotation.x = lean.to(-bend * speed * 0.034, dt);
-      body.rotation.z = dip.to(clamp(((speed - before) / Math.max(dt, 0.004)) * 0.02, -0.07, 0.07), dt) + (steps ? Math.sin(_t * 47) * 0.0016 : 0);
+      const rush = v / 112;
+      body.userData.v = rush;
+      body.rotation.x = lean.to(-bend * rush * 0.034, dt);
+      body.rotation.z = dip.to(clamp(((rush - before) / Math.max(dt, 0.004)) * 0.02, -0.07, 0.07), dt) + (moving ? Math.sin(_t * 47) * 0.0016 : 0);
       body.position.y = -Math.abs(body.rotation.x) * 5;
       bot.position.set(x, drop, z);
       bot.rotation.y = -a;

@@ -6,6 +6,7 @@ import type { Board } from './scenes/board';
 import type { Flight } from './scenes/flight';
 import type { Follower } from './scenes/follower';
 import { Scope } from './Scope';
+import { Loader } from './Loader';
 import { Stage } from './Stage';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -141,15 +142,15 @@ function FollowerProject() {
       <div className="wrap follower-top">
         <h2>Line follower robot</h2>
         <div>
-          <p>Five sensors look for the line, and the robot steers by what they see. {drawn ? 'That is your track it is driving now.' : 'Draw a loop on the mat and it will drive your track.'}</p>
+          <p>Five sensors look for the line, and the robot steers by what they see. {drawn ? 'That is your line it is following now.' : 'Draw any line on the mat, a loop or a squiggle, and it will follow it.'}</p>
           <button type="button" className="button touch-only" aria-pressed={pen} onClick={() => { wanted.current = !pen; view.current?.pen(!pen); setPen(!pen); }}>
-            {pen ? 'Done drawing' : 'Draw a track'}
+            {pen ? 'Done drawing' : 'Draw a line'}
           </button>
         </div>
       </div>
       <div className="follower-stage" data-pen={pen || undefined}>
         <Stage<Follower>
-          label="A small robot following a black line on a white mat"
+          label="A small robot following a black line on a white mat; you can draw it a new one"
           load={async () => (await import('./scenes/follower')).follower(() => { setDrawn(true); setPen(false); if (!matchMedia('(hover: hover)').matches) view.current?.pen(false); })}
           onReady={(v) => { view.current = v; if (wanted.current) v.pen(true); }}
         />
@@ -206,10 +207,11 @@ const LINKS = [
 
 export function App() {
   useEffect(() => {
-    document.documentElement.style.setProperty('--tracks', boardTile());
+    boardTile().then((url) => document.documentElement.style.setProperty('--tracks', url));
   }, []);
   return (
     <>
+      <Loader />
       <nav className="nav" aria-label="Main">
         <div className="wrap">
           <a href="#projects">Projects</a>

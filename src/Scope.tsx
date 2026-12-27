@@ -26,13 +26,6 @@ export function Scope() {
       const { width: w, height: h } = c;
       const k = w / c.clientWidth;
       q.clearRect(0, 0, w, h);
-      q.strokeStyle = 'rgba(127,166,238,.2)';
-      q.lineWidth = k;
-      q.beginPath();
-      const g = h / 6;
-      for (let y = g; y < h - 1; y += g) q.moveTo(0, y), q.lineTo(w, y);
-      for (let x = (w / 2) % g; x < w; x += g) q.moveTo(x, 0), q.lineTo(x, h);
-      q.stroke();
       mix.current = mix.current.map((v, i) => v + ((i === goal.current ? 1 : 0) - v) * (1 - Math.exp(-7 * dt)));
       // One beam runs left to right; the screen keeps glowing for a while where it has been
       const beam = still ? 1 : (t * 0.62) % 1;
@@ -42,25 +35,25 @@ export function Scope() {
         return h / 2 - v * h * 0.55;
       };
       q.lineJoin = 'round';
-      q.lineCap = 'butt';
-      q.globalCompositeOperation = 'lighter';
-      const parts = 36;
-      for (let n = 0; n < parts; n++) {
-        const age = still ? 0 : n / parts;
-        q.globalAlpha = 0.16 + 0.84 * (1 - age) ** 2.2;
-        q.beginPath();
-        // Counted back from the beam, carrying on from the right edge
-        const end = beam - n / parts;
-        const wrap = end <= 0 ? w : 0;
-        const [from, to] = [Math.max(0, (end - 1 / parts) * w + wrap), end * w + wrap];
-        for (let i = 0; i <= 24; i++) q.lineTo(from + ((to - from) * i) / 24, wave(from + ((to - from) * i) / 24));
-      for (const [width, color] of [[11, 'rgba(255,190,80,.13)'], [5, 'rgba(255,190,80,.3)'], [2, '#ffe3a6']] as const) {
+      // The whole wave is one line; a mask then fades it by how long ago the beam passed
+      q.beginPath();
+      const n = Math.min(300, Math.round(w / k / 4));
+      for (let i = 0; i <= n; i++) q.lineTo((i / n) * w, wave((i / n) * w));
+      for (const [width, color] of [[8, 'rgba(255,190,80,.24)'], [2, '#ffe3a6']] as const) {
         q.lineWidth = width * k;
         q.strokeStyle = color;
         q.stroke();
       }
+      if (!still) {
+        const fade = q.createLinearGradient(0, 0, w, 0);
+        const glow = (age: number) => `rgba(0,0,0,${(0.16 + 0.84 * (1 - age) ** 2.2).toFixed(3)})`;
+        for (let i = 0; i <= 12; i++) fade.addColorStop((i / 12) * beam, glow(beam * (1 - i / 12)));
+        for (let i = 0; i <= 12; i++) fade.addColorStop(beam + (i / 12) * (1 - beam), glow(1 - (i / 12) * (1 - beam)));
+        q.globalCompositeOperation = 'destination-in';
+        q.fillStyle = fade;
+        q.fillRect(0, 0, w, h);
       }
-      q.globalAlpha = 1;
+      q.globalCompositeOperation = 'lighter';
       if (!still) {
         const [x, y] = [beam * w, wave(beam * w)];
         const g = q.createRadialGradient(x, y, 0, x, y, 20 * k);
@@ -83,7 +76,7 @@ export function Scope() {
       }
     };
     const size = new ResizeObserver(() => {
-      const d = Math.min(2, devicePixelRatio || 1);
+      const d = Math.min(1.5, devicePixelRatio || 1);
       c.width = c.clientWidth * d;
       c.height = c.clientHeight * d;
       paint(still ? 1 : 0);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { aim, calm, clamp, ease, smooth, type View } from './engine';
 import { M, at, block, can, crystal, group, halo, header, led, lights, puffs, qfp, screw, sheet, smd, solid } from './parts';
+import { bake, rehearse, type Baked } from './bake';
 import { random, routes, type Block, type Point } from './route';
 
 /* ---- Letters cut like copper: straight sides, 45 degree corners ---- */
@@ -76,20 +77,23 @@ export function hero(photo: THREE.Texture): View {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(26, 1, 10, 900);
   const { key, fill } = lights(scene, 120);
-  // Nothing on the board moves, so its shadows are drawn once
+  // Nothing on the board moves, so it is lit once, photographed, and the photographs are worn by its shape
   key.shadow.autoUpdate = false;
-  const torch = new THREE.PointLight('#ffe2b0', 0, 170, 1.4);
-  scene.add(torch);
+  key.intensity = 1.8;
+  fill.intensity = 0.9;
+  scene.environmentIntensity = 0.58;
+  let baked: Baked | null = null;
+  let r: THREE.WebGLRenderer | null = null;
+  let live: THREE.Object3D[] = [];
+  const spill = new THREE.Vector3();
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const spot = new THREE.Vector3();
   // The display starts like a real one: backlight, then the picture line by line from the top
   const boot = { value: 0 };
-  const clock = { value: 0 };
-  const screen = new THREE.MeshBasicMaterial({ map: photo, toneMapped: false });
+  const screen = new THREE.MeshBasicMaterial({ map: photo, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
   screen.onBeforeCompile = (s) => {
     s.uniforms.boot = boot;
-    s.uniforms.clock = clock;
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float boot, clock;').replace('#include <map_fragment>', `#include <map_fragment>
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float boot;').replace('#include <map_fragment>', `#include <map_fragment>
       float line = 1.0 - vMapUv.y;
       float shown = clamp((boot - 0.22) / 0.78, 0.0, 1.0) * 1.02;
       float row = floor(line * 46.0) / 46.0;
@@ -100,11 +104,19 @@ export function hero(photo: THREE.Texture): View {
       float near = smoothstep(0.55, 0.15, fwidth(cell.x));
       diffuseColor.rgb *= 1.0 - near * 0.35 * (1.0 - smoothstep(0.0, 0.18, min(fract(cell.x), fract(cell.y))));`);
   };
-  const spill = new THREE.PointLight('#5f9dff', 0, 90, 1.3);
   const motes = puffs(70, '#ffe9c4', 1.5, 0.55, 0.25, 0, true);
-  scene.add(spill, motes.o);
+  scene.add(motes.o);
   let lampsAt: THREE.SpriteMaterial[] = [];
   const focus = new THREE.Vector3();
+  let [px, py, lean, torch] = [0, 0, 0, 0];
+  let on = calm ? 9 : 0;
+  // A soft window reflection on the display glass
+  const gleam = sheet(128, 128, (q) => {
+    const g = q.createLinearGradient(0, 0, 90, 128);
+    [[0, 0.16], [0.42, 0.05], [0.43, 0], [1, 0]].forEach(([o, a]) => g.addColorStop(o, `rgba(210,228,255,${a})`));
+    q.fillStyle = g;
+    q.fillRect(0, 0, 128, 128);
+  });
   let board = new THREE.Group();
   let flow: ReturnType<typeof current> | null = null;
   let power: ReturnType<typeof led>[] = [];
@@ -115,6 +127,9 @@ export function hero(photo: THREE.Texture): View {
 
   function build(a: number) {
     scene.remove(board);
+    baked?.dispose();
+    baked = null;
+    live = [];
     board.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.geometry.dispose();
@@ -152,19 +167,20 @@ export function hero(photo: THREE.Texture): View {
     const sw = sh * 0.75;
     const dx = wide ? cw - sw / 2 - 3 : a > 0.6 ? -cw + sw / 2 + 2 : 0;
     const dz = wide ? -6 : -21.5;
-    const glass = new THREE.MeshStandardMaterial({ color: '#000', roughness: 0.06, transparent: true, opacity: 0.16, depthWrite: false });
+    const glass = new THREE.MeshBasicMaterial({ map: gleam, transparent: true, depthWrite: false, toneMapped: false });
     const face = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), screen);
     const shine = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), glass);
     face.rotation.x = shine.rotation.x = -Math.PI / 2;
-    face.position.y = 2.62;
-    shine.position.y = 2.7;
+    face.position.y = 2.74;
+    shine.position.y = 2.84;
     const e = wide ? 3 : 1.7;
     const tabs = [-1, 1].flatMap((i) => [-1, 1].map((j) => at(screw(e * 0.62), i * (sw / 2 + e * 0.35), 1.3, j * (sh / 2 + e * 1.25))));
     const display = group(at(solid(block(sw + e * 2.6, 1.3, sh + e * 4.6, 0.3), M.board), 0, 0.65, 0), at(solid(block(sw + 1.4, 2.4, sh + 1.4, 0.35), M.matte), 0, 1.4, 0), face, shine, ...tabs);
     display.rotation.x = 0.1;
     display.position.set(dx, 3.4, dz);
     board.add(display);
-    spill.position.set(dx - sw / 2 - 6, 12, dz + sh * 0.1);
+    live.push(face, shine);
+    spill.set(dx - sw / 2 - 6, 12, dz + sh * 0.1);
     reserve(dx, dz, sw + e * 2.6, sh + e * 4.6, 2);
 
     // Kept clear for the words on top of the picture
@@ -176,8 +192,10 @@ export function hero(photo: THREE.Texture): View {
     const lamp = (x: number, z: number, c: string) => {
       const l = led(c, wide ? 3 : 2);
       power.push(l);
+      live.push(l.g.children[0]);
       const h = halo(c, wide ? 13 : 8);
       lampsAt.push(h.m);
+      live.push(h.s);
       board.add(at(h.s, x, 2, z));
       put(l.g, x, z, 3, 2);
     };
@@ -188,7 +206,7 @@ export function hero(photo: THREE.Texture): View {
       put(crystal(), mid, 17, 12, 6);
       put(header(8), dx, dz + sh / 2 + 16, 21, 3);
       reserve(dx - 10, -52, 90, 8, 0, false);
-      [0, 1, 2].forEach((i) => lamp(mid - 4 + i * 5, 30, i ? '#ffb02e' : '#4dff9a'));
+      [0, 1, 2].forEach((i) => lamp(Math.min(mid - 4, dx - sw / 2 - e * 1.3 - 14.5) + i * 5, 30, i ? '#ffb02e' : '#4dff9a'));
     } else {
       [0, 1, 2].forEach((i) => lamp(dx - 5 + i * 5, -44.5, i ? '#ffb02e' : '#4dff9a'));
     }
@@ -255,27 +273,74 @@ export function hero(photo: THREE.Texture): View {
     const long = paths.filter((p) => p.reduce((n, q, i) => n + (i ? Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0) > (wide ? 24 : 14));
     flow = current(long.map((p) => ({ points: rn() < 0.5 ? real(p) : real(p).reverse(), phase: rn() })));
     board.add(flow.mesh);
+    live.push(flow.mesh);
     built = a;
-    key.shadow.needsUpdate = true;
+    if (r) void dress();
+  }
+  /** Swaps the lit board for its photographs; only what glows or moves stays as it was */
+  async function dress() {
+    const [mine, glowing] = [board, live];
+    key.shadow.needsUpdate = r!.shadowMap.needsUpdate = true;
+    const eye = (near: number, fov: number) => {
+      const c = new THREE.PerspectiveCamera(fov, camera.aspect, 10, 900);
+      look(c, near, 0, 0, 0);
+      c.updateMatrixWorld();
+      return c;
+    };
+    const hidden = [...glowing, motes.o];
+    const done = await bake(r!, scene, mine, eye(0, 30), calm || on > 3 ? null : eye(1, 29), focus, spill, {
+      expose: (shoot) => {
+        hidden.forEach((o) => (o.visible = false));
+        shoot();
+        hidden.forEach((o) => (o.visible = true));
+      },
+      // If the window changes size meanwhile, a new board is already on its way
+      pause: async () => (await new Promise((go) => requestAnimationFrame(go)), board === mine),
+    });
+    if (!done) return;
+    baked = done;
+    const stage = new THREE.Group();
+    scene.add(stage);
+    live.forEach((o) => {
+      o.visible = true;
+      stage.attach(o);
+    });
+    stage.add(baked.mesh);
+    scene.remove(board);
+    board.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      const m = o.material as THREE.MeshStandardMaterial;
+      if (m.map) [m.map, m.roughnessMap, m.bumpMap].forEach((t) => t?.dispose());
+    });
+    board = stage;
+  }
+  /** It opens on the chip, close and low, then draws back to the whole board */
+  function look(c: THREE.PerspectiveCamera, near: number, px: number, py: number, lean: number) {
+    const tilt = 0.43 - py * 0.05 + lean * 0.2 + near * 0.52;
+    const far = (216 - lean * 14) * (1 - near * 0.66);
+    const [cx, cz] = [px * 1.5 * (1 - near) + focus.x * near, lean * 6 + focus.z * near];
+    c.up.set(near * 0.12, 1, 0);
+    c.position.set(cx + px * 12.5 * (1 - near) - near * 26, Math.cos(tilt) * far, cz - lean * 6 + Math.sin(tilt) * far);
+    c.lookAt(cx, 0, cz);
   }
 
-  let [px, py, lean] = [0, 0, 0];
-  let on = calm ? 9 : 0;
   return {
     scene,
     camera,
+    sharp: true,
+    prepare: async (gl) => {
+      await rehearse(gl, scene, camera);
+      r = gl;
+      await dress();
+    },
     fit: (a) => {
       if (Math.abs(a - built) > 0.04) build(a);
     },
     update: (dt, t, p) => {
       on += dt;
       const v = smooth(0.25, 1.7, on) * (on < 0.75 ? 0.45 + 0.55 * Math.sin(on * 60) ** 2 : 1);
-      scene.environmentIntensity = 0.12 + 0.46 * v;
-      key.intensity = 0.15 + 1.75 * v;
-      fill.intensity = 0.3 + 0.6 * v;
       boot.value = calm ? 1 : clamp((on - 1.2) / 1.5, 0, 1);
-      clock.value = t;
-      spill.intensity = boot.value * 260;
       lampsAt.forEach((m, i) => (m.opacity = on > 0.3 + i * 0.3 ? (i ? 0.25 + 0.6 * Math.sin(t * (2 + i) + i) ** 2 : 0.8) : 0));
       if (!calm && Math.random() < dt * 9) motes.emit((Math.random() - 0.5) * 100 * built, 12 + Math.random() * 45, (Math.random() - 0.5) * 90, (Math.random() - 0.5) * 7, Math.random() * 2, (Math.random() - 0.5) * 7, 5 + Math.random() * 5);
       motes.step(dt);
@@ -287,16 +352,20 @@ export function hero(photo: THREE.Texture): View {
       px = ease(px, p.inside && !calm ? p.x : Math.sin(t * 0.25) * 0.3, 3, dt);
       py = ease(py, p.inside && !calm ? p.y : 0, 3, dt);
       lean = ease(lean, clamp(scrollY / innerHeight, 0, 1), 12, dt);
-      // It opens on the chip, close and low, then draws back to the whole board
       const near = calm ? 0 : 1 - smooth(0.35, 2.7, on);
-      const tilt = 0.43 - py * 0.05 + lean * 0.5 + near * 0.52;
-      const far = (216 - lean * 40) * (1 - near * 0.66);
-      const [cx, cz] = [px * 1.5 * (1 - near) + focus.x * near, lean * 10 + focus.z * near];
-      camera.position.set(cx + px * 12.5 * (1 - near) - near * 26, Math.cos(tilt) * far, cz - lean * 10 + Math.sin(tilt) * far);
-      camera.lookAt(cx, 0, cz);
-      camera.up.set(near * 0.12, 1, 0);
-      if (p.inside && aim(p, camera, ground, spot)) torch.position.lerp(spot.setY(20), 1 - Math.exp(-9 * dt));
-      torch.intensity = ease(torch.intensity, p.inside ? 240 : 0, 5, dt);
+      look(camera, near, px, py, lean);
+      camera.updateMatrixWorld();
+      torch = ease(torch, p.inside ? 1 : 0, 5, dt);
+      if (!baked) return;
+      const l = baked.light;
+      if (p.inside && aim(p, camera, ground, spot)) l.torchAt.value.lerp(spot, 1 - Math.exp(-9 * dt));
+      l.torch.value = torch;
+      l.near.value = near;
+      l.power.value = 0.25 + 0.75 * v;
+      l.front.value = calm ? 1e3 : smooth(0.15, 2.3, on) * 330;
+      l.boot.value = boot.value;
+      // The gleam crosses the letters now and then, and shifts with the point of view
+      l.sweep.value = calm ? 1e3 : ((t * 34) % 420) - 190 + px * 40;
     },
   };
 }

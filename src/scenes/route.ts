@@ -62,7 +62,26 @@ export function routes(w: number, h: number, cell: number, tries: number, seed: 
 export function boardTile() {
   const [w, h] = [1440, 1200];
   const paths = routes(w, h, 12, 150, 77);
-  const lines = paths.map((p) => `<path d="M${p.map((q) => q.join(' ')).join('L')}"/>`).join('');
-  const vias = paths.flatMap((p) => [p[0], p[p.length - 1]]).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5.5"/>`).join('');
-  return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><g fill="none" stroke="#103a8f" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">${lines}</g><g fill="#0b2e7a" stroke="#103a8f" stroke-width="4">${vias}</g></svg>`)}")`;
+  const k = Math.min(2, Math.max(1, devicePixelRatio || 1));
+  const c = document.createElement('canvas');
+  c.width = w * k;
+  c.height = h * k;
+  const q = c.getContext('2d')!;
+  q.scale(k, k);
+  q.strokeStyle = '#103a8f';
+  q.lineJoin = q.lineCap = 'round';
+  q.lineWidth = 5;
+  q.beginPath();
+  for (const p of paths) p.forEach(([x, y], i) => (i ? q.lineTo(x, y) : q.moveTo(x, y)));
+  q.stroke();
+  q.fillStyle = '#0b2e7a';
+  q.lineWidth = 4;
+  for (const [x, y] of paths.flatMap((p) => [p[0], p[p.length - 1]])) {
+    q.beginPath();
+    q.arc(x, y, 5.5, 0, 7);
+    q.fill();
+    q.stroke();
+  }
+  // A ready picture: drawn as lines, the browser would draw all of them again while scrolling
+  return new Promise<string>((done) => c.toBlob((b) => done(`url("${URL.createObjectURL(b!)}")`)));
 }

@@ -81,6 +81,8 @@ const ease = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3
 export function pcb(canvas: HTMLCanvasElement, onStep: (i: number) => void, still: boolean) {
   const q = canvas.getContext('2d')!;
   const tracks = route();
+  const dots = new Path2D();
+  for (let y = 3; y < NY; y += 4) for (let x = 4; x < NX; x += 4) dots.rect(x - 0.12, y - 0.12, 0.24, 0.24);
   let [t, last, raf, step, seen] = [still ? 13 : 0, 0, 0, -1, false];
   const box = (w: number, h: number, r: number) => { q.beginPath(); q.roundRect(-w / 2, -h / 2, w, h, r); };
 
@@ -94,7 +96,7 @@ export function pcb(canvas: HTMLCanvasElement, onStep: (i: number) => void, stil
     q.fill();
     if (!done) {
       q.fillStyle = '#1d3f86';
-      for (let y = 3; y < NY; y += 4) for (let x = 4; x < NX; x += 4) q.fillRect(x - 0.12, y - 0.12, 0.24, 0.24);
+      q.fill(dots);
       q.strokeStyle = `rgba(255,198,92,${0.9 * place})`;
       q.lineWidth = 0.35;
       q.stroke();
@@ -205,8 +207,9 @@ export function pcb(canvas: HTMLCanvasElement, onStep: (i: number) => void, stil
     const k = canvas.width / NX;
     q.setTransform(k, 0, 0, k, 0, 0);
     q.clearRect(0, 0, NX, NY);
-    scene(false);
     const made = ease((t - STARTS[3]) / 1.6);
+    // The drawing is only needed until the finished board has covered it
+    if (made < 1) scene(false);
     if (made > 0) {
       q.save();
       q.beginPath();

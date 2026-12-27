@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { aim, calm, clamp, ease, smooth, type View } from './engine';
-import { M, at, block, floor, fused, group, halo, led, lights, qfp, rod, screw, solid, spring, wire } from './parts';
+import { aim, breath, calm, clamp, ease, smooth, type View } from './engine';
+import { M, at, block, floor, fused, group, halo, led, lights, qfp, rod, screw, solid, spring, wire, compact } from './parts';
 
 const [BASE, UPPER, FORE, HAND] = [34, 52, 48, 27];
 
@@ -34,11 +34,11 @@ function link(length: number, w: number, depth: number) {
 }
 
 /** The arm: it works out its own joint angles for wherever you point */
-export function arm(): View {
+export async function arm(): Promise<View> {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 10, 1500);
   lights(scene, 150);
-  scene.add(floor(900, 0.55));
+  scene.add(floor(480, 0.55));
 
   const turn = new THREE.Group();
   const shoulder = new THREE.Group();
@@ -47,6 +47,7 @@ export function arm(): View {
   const foot = group(at(solid(rod(27, 7, 56, 25), M.black), 0, 3.5, 0), at(solid(rod(21, 3, 56), M.gold), 0, 8, 0), ...[0, 1, 2, 3].map((i) => at(screw(2.2), Math.cos(i * 1.57 + 0.78) * 22.6, 7, Math.sin(i * 1.57 + 0.78) * 22.6)));
   turn.position.y = 9;
   turn.add(at(solid(rod(18, 5, 48), M.white), 0, 2.5, 0), at(solid(block(20, 22, 3, 1), M.white), 0, 15, 11), at(solid(block(20, 22, 3, 1), M.white), 0, 15, -11), at(servo(1), 0, 15, 0));
+  await breath();
   shoulder.position.y = BASE - 9;
   shoulder.add(link(UPPER, 8.5, 12));
   elbow.position.x = UPPER;
@@ -67,6 +68,7 @@ export function arm(): View {
   turn.add(shoulder);
   scene.add(foot, turn);
 
+  await breath();
   // Two trays and the chip it carries between them
   const spots = [new THREE.Vector3(-74, 0, 34), new THREE.Vector3(74, 0, 34)];
   for (const s of spots) scene.add(at(solid(block(30, 2, 30, 1), M.board), s.x, 1, s.z), at(solid(block(20, 0.4, 20, 0.1), M.gold), s.x, 2.1, s.z));
@@ -75,6 +77,7 @@ export function arm(): View {
   chip.position.copy(spots[0]).setY(2.3);
   scene.add(chip);
 
+  await breath();
   // Rubber pads, and the cables that feed the upper servos
   for (const f of [left, right]) f.children[0].add(at(solid(block(8, 0.8, 4.6, 0.3), M.rubber), 14, -1.4, 2.5));
   const cables = [wire('#d8402f', 0.75), wire('#1c1f26', 0.75), wire('#e8b23c', 0.75)];
@@ -84,6 +87,9 @@ export function arm(): View {
   turn.add(at(lamp.g, 12, 5, 0), at(shine.s, 12, 7, 0));
   lamp.set(1);
   shine.m.opacity = 0.5;
+
+  await breath();
+  compact(scene, [turn, shoulder, elbow, wrist, left, right, chip, ...cables.map((c) => c.m)]);
 
   const target = new THREE.Vector3(30, 70, 60);
   const hand = target.clone();
