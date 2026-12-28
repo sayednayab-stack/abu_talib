@@ -175,7 +175,7 @@ function Pcb() {
   }, []);
   return (
     <section className="pcb" id="pcb">
-      <Track />
+      <Track flip />
       <div className="wrap">
         <h2>From circuit to board</h2>
         <p>I design PCBs, and this is the path every one of them takes. Your browser is routing this board live.</p>
@@ -229,6 +229,9 @@ export function App() {
             <p>It's called the Kojo Drone. Every build starts on the drawing board, so watch this one leave it.</p>
           </div>
         </section>
+        <FlightProject />
+        <BoardProject />
+        <FollowerProject />
         <section className="split">
           <Track />
           <div className="wrap">
@@ -240,12 +243,9 @@ export function App() {
           </div>
           <Stage className="stage-side" label="A robotic arm that reaches for the pointer and carries a chip between two trays" load={async () => (await import('./scenes/arm')).arm()} />
         </section>
-        <FlightProject />
-        <BoardProject />
-        <FollowerProject />
         <Pcb />
         <section className="education" id="education">
-          <Track flip />
+          <Track />
           <div className="wrap">
             <h2>Where I've studied</h2>
             <Scope />
