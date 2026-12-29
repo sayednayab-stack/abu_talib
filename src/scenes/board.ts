@@ -172,13 +172,19 @@ export async function board({ say, line, tags }: Desk): Promise<Board> {
   const tool = programmer();
   compact(tool.g);
   const arm = servo();
-  const PLUG = [-23.5, -13];
-  const cable = (colors: string[]) => colors.map((c, i) => { const w = wire(c, 0.55); rig.add(w.m); return { ...w, off: (i - (colors.length - 1) / 2) * 2.4, curve: new THREE.CatmullRomCurve3() }; });
-  const leads = cable(['#d6322b', '#1b1e25', '#e8b23a', '#3f8cff']);
-  const servoLeads = cable(['#7a4a1d', '#d6322b', '#f08a24']);
+  /** Wires from what is plugged in, `gap` apart, each to a pin of its own: [color, x, z] */
+  const cable = (gap: number, pins: [string, number, number][]) => pins.map(([color, x, z], i) => {
+    const w = wire(color, 0.55);
+    rig.add(w.m);
+    return { ...w, off: (i - (pins.length - 1) / 2) * gap, to: new THREE.Vector3(x, 9.6, z), curve: new THREE.CatmullRomCurve3() };
+  });
+  // The code goes in through the sockets beside the reset button. The male pins next to them are the 5 V, 3.3 V and GND
+  // rails, so a servo gets its power there and its signal from pin 9.
+  const leads = cable(1.7, ['#d6322b', '#1b1e25', '#e8b23a', '#3f8cff', '#46c46a', '#eef1f6'].map((c, i) => [c, -31, -17.85 + i * 2.54]));
+  const servoLeads = cable(2.4, [['#7a4a1d', -20.96, -19.35], ['#d6322b', -26.04, -19.35], ['#f08a24', -1.44, -24.8]]);
   const lay = (set: typeof leads, from: THREE.Vector3) => set.forEach((w) => {
-    const to = new THREE.Vector3(PLUG[0] + w.off * 0.2, 9, PLUG[1] + w.off);
-    w.curve.points = [from.clone().add(new THREE.Vector3(w.off, 0, 0)), new THREE.Vector3(from.x + w.off, from.y + 3, from.z + 7), new THREE.Vector3(to.x + w.off * 0.6, 17, to.z - 8), to];
+    const { to, off } = w;
+    w.curve.points = [new THREE.Vector3(from.x + off, from.y, from.z), new THREE.Vector3(from.x + off * 1.1, from.y + 2.5, from.z + 5), new THREE.Vector3((from.x + off + to.x * 2) / 3, 17, (from.z + 5 + to.z * 2) / 3), new THREE.Vector3(to.x, 15, to.z - 0.6), to];
     w.lay(w.curve.points);
   });
   const bits = Array.from({ length: 6 }, () => halo('#8fffc4', 7));
@@ -327,18 +333,18 @@ export async function board({ say, line, tags }: Desk): Promise<Board> {
       plug = ease(plug, ready && !coming && running === 'servo' ? 1 : 0, 6, dt);
       tool.g.visible = show > 0.01;
       arm.g.visible = plug > 0.01;
-      tool.g.position.set(-14, 0, -52 - (1 - show) * 60);
-      arm.g.position.set(-8, -7, -50 - (1 - plug) * 60);
+      tool.g.position.set(-24, 0, -52 - (1 - show) * 60);
+      arm.g.position.set(-8, -7, -56 - (1 - plug) * 60);
       arm.horn.rotation.y = (horn * Math.PI) / 180;
       tool.blink(coming && Math.sin(t * 55) > 0 ? 1 : 0);
-      if (tool.g.visible) lay(leads, v.set(-14, 4.6, tool.g.position.z + 11).clone());
-      if (arm.g.visible) lay(servoLeads, v.set(-8, 2, arm.g.position.z + 7).clone());
+      if (tool.g.visible) lay(leads, v.set(-24, 4.6, tool.g.position.z + 11));
+      if (arm.g.visible) lay(servoLeads, v.set(-8, 2, arm.g.position.z + 7));
       leads.forEach((w) => (w.m.visible = tool.g.visible));
       servoLeads.forEach((w) => (w.m.visible = arm.g.visible));
       const going = coming && sent > 0.8 && sent < 2.5 && !calm;
       bits.forEach((b, i) => {
         b.m.opacity = going ? 0.9 : 0;
-        if (going) leads[i % 4].curve.getPoint((t * 1.5 + i / 6) % 1, b.s.position);
+        if (going) leads[i].curve.getPoint((t * 1.5 + i / 6) % 1, b.s.position);
       });
 
       /* The way of the power */

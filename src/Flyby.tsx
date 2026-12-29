@@ -6,12 +6,16 @@ import { whenOpen } from './boot';
 const SCOUTS = 4;
 const SCOUTS_PHONE = 3;
 const SCOUT_GAP = [150, 900];
+// They patrol the left and right side, this part of the width each. The middle, where people read, gets only this
+// share of their time: one of them may cross it as long as they have been there less than that.
+const SIDE = 0.2;
+const MIDDLE = 0.2;
 const FLIGHT = 6800;
 
 type Ctx = CanvasRenderingContext2D;
 type Spark = { x: number; y: number; vx: number; vy: number; life: number; max: number; r: number; c: string };
 type Part = { kind: Kind; at: number; x: number; y: number; vx: number; vy: number; a: number; va: number; z: number; u: number; hue: string; bands: string[]; landed: number };
-type Scout = { x: number; y: number; vx: number; vy: number; r: number; size: number; path: { x: number; y: number; rest: number }[]; since: number; born: number; tail: number[][] };
+type Scout = { side: number; x: number; y: number; vx: number; vy: number; r: number; size: number; path: { x: number; y: number; rest: number }[]; since: number; born: number; tail: number[][] };
 type Kind = keyof typeof DRAW;
 
 const GOLD = '#ffc65c';
@@ -439,6 +443,7 @@ export function Flyby() {
     let sparks: Spark[] = [];
     let parts: Part[] = [];
     let scouts: Scout[] = [];
+    let [inMiddle, inAll] = [0, 0];
     const waits = new Set<number>();
     const wait = (go: () => void, ms: number) => { const id = window.setTimeout(() => { waits.delete(id); go(); }, ms); waits.add(id); };
     let raf = 0, last = 0, timer = 0;
@@ -533,17 +538,21 @@ export function Flyby() {
       }
     };
 
-    /** In over any edge, past one to three places on the screen, and out over any other */
+    /** In over an edge, past a few places, and out over another edge */
     const sendScout = () => {
       if (!alive) return;
       if (quiet()) return wait(sendScout, 1000);
       const now = performance.now();
-      const edge = (n: number) => { const [a, b] = [rand(0.1, 0.9) * w, rand(0.1, 0.9) * h]; return [{ x: a, y: -90 }, { x: w + 90, y: b }, { x: a, y: h + 90 }, { x: -90, y: b }][n]; };
+      // The side with fewer of them gets the next one
+      const lean = scouts.reduce((n, o) => n + o.side, 0);
+      const side = inMiddle <= MIDDLE * inAll && !scouts.some((o) => !o.side) ? 0 : lean ? -Math.sign(lean) : Math.random() < 0.5 ? -1 : 1;
+      const across = () => (side ? w / 2 + side * w * (0.5 - rand(0.1, 0.8) * SIDE) : rand(0.12, 0.88) * w);
+      const edge = (n: number) => { const [a, b] = [across(), rand(0.1, 0.9) * h]; return [{ x: a, y: -90 }, { x: side < 0 ? -90 : w + 90, y: b }, { x: a, y: h + 90 }, { x: side > 0 ? w + 90 : -90, y: b }][n]; };
       const from = Math.floor(rand(0, 4));
-      const path = Array.from({ length: Math.floor(rand(4, 8)) }, () => ({ x: rand(0.12, 0.88) * w, y: rand(0.12, 0.88) * h, rest: Math.random() < 0.3 ? rand(0.35, 0.8) : 0 }));
+      const path = Array.from({ length: Math.floor(rand(4, 8)) }, () => ({ x: across(), y: rand(0.12, 0.88) * h, rest: Math.random() < 0.3 ? rand(0.35, 0.8) : 0 }));
       path.push({ ...edge((from + 1 + Math.floor(rand(0, 3))) % 4), rest: 0 });
       const start = edge(from);
-      scouts.push({ ...start, vx: 0, vy: 0, r: Math.atan2(path[0].y - start.y, path[0].x - start.x) + Math.PI / 2, size: Math.min(Math.max(w * 0.045, 38), 62) * rand(0.8, 1.15), path, since: now, born: now - rand(0, 1000), tail: [] });
+      scouts.push({ side, ...start, vx: 0, vy: 0, r: Math.atan2(path[0].y - start.y, path[0].x - start.x) + Math.PI / 2, size: Math.min(Math.max(w * 0.045, 38), 62) * rand(0.8, 1.15), path, since: now, born: now - rand(0, 1000), tail: [] });
       run();
     };
 
@@ -555,6 +564,9 @@ export function Flyby() {
       const want = goal.rest ? Math.min(top, far * 5) : top;
       const grip = 1 - Math.exp(-(goal.rest ? 7 : 5) * dt);
       s.vx += ((dx / far) * want - s.vx) * grip; s.vy += ((dy / far) * want - s.vy) * grip;
+      // Those with a side of their own are turned back before they reach the middle
+      const past = s.side ? s.size - s.side * (s.x - (w / 2 + s.side * w * (0.5 - SIDE))) : 0;
+      if (past > 0) s.vx += s.side * past * 60 * dt;
       // They keep out of each other's way
       for (const o of scouts) {
         const [ax, ay] = [s.x - o.x, s.y - o.y], near = Math.hypot(ax, ay), room = (s.size + o.size) * 1.5;
@@ -569,6 +581,10 @@ export function Flyby() {
         scouts = scouts.filter((o) => o !== s);
         wait(sendScout, rand(SCOUT_GAP[0], SCOUT_GAP[1]));
         return;
+      }
+      if (s.x > 0 && s.x < w && s.y > 0 && s.y < h) {
+        inAll += dt;
+        if (s.x > w * SIDE && s.x < w * (1 - SIDE)) inMiddle += dt;
       }
       const speed = Math.hypot(s.vx, s.vy);
       let turn = 0;
