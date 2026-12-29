@@ -4,8 +4,9 @@ import '@fontsource-variable/saira/wdth.css';
 import './styles.css';
 import { App } from './App';
 
-createRoot(document.getElementById('root')!).render(
+// The splash screen is on the screen before the work begins
+requestAnimationFrame(() => setTimeout(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
   </StrictMode>,
-);
+)));

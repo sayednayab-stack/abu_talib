@@ -4,7 +4,7 @@ import { boardTile } from './scenes/route';
 /** Every part of the page, with the coating its board has. Real boards come in these colors too. */
 const SECTIONS = [
   ['top', 'Start', '#0b2f80'],
-  ['projects', 'Kojo Drone', '#081330'],
+  ['projects', 'Khoj-o-Drone', '#081330'],
   ['flight', 'Flight controller', '#33207f'],
   ['board', 'Arduino board', '#045158'],
   ['follower', 'Line follower', '#0c4a33'],

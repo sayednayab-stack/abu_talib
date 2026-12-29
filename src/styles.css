@@ -37,22 +37,6 @@ section { position: relative; }
 .nav a { padding: 0.5rem 0; font-weight: 650; text-decoration: none; text-shadow: 0 1px 8px var(--ink); }
 .nav a:hover { color: var(--gold); }
 
-/* ---- Powering up ---- */
-.loader { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; background: #051640; transition: opacity 0.45s, visibility 0s 0.45s; }
-[data-open] .loader { opacity: 0; visibility: hidden; }
-.loader-board { position: relative; display: grid; place-items: center; width: max(100%, 760px); aspect-ratio: 1200 / 364; max-height: 60svh; }
-.loader-copper, .loader-live, .loader-live > div { position: absolute; inset: 0; }
-.loader svg { display: block; width: 100%; height: 100%; fill: none; stroke: #123a92; stroke-width: 7; stroke-linejoin: round; }
-.loader-live svg { stroke: var(--gold); }
-/* Two boxes slide against each other, which stays smooth even while the page is busy */
-.loader-live { overflow: hidden; }
-.loader-live, .loader-live > div { will-change: transform; transition: transform 0.7s cubic-bezier(0.3, 0, 0.3, 1); }
-.loader-live { transform: translateX(calc((var(--loaded, 0) * 0.94 + 0.06 - 1) * 100%)); }
-.loader-live > div { transform: translateX(calc((1 - var(--loaded, 0) * 0.94 - 0.06) * 100%)); }
-.loader-chip { position: relative; display: grid; place-items: center; width: clamp(9.5rem, 22vw, 15rem); aspect-ratio: 1.45; border-radius: 8px; background: linear-gradient(150deg, #23272f, #101216); box-shadow: 0 16px 30px rgb(1 6 22 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.1); font-size: clamp(1.05rem, 2vw, 1.55rem); font-weight: 700; font-stretch: 112%; color: #aeb4bf; }
-.loader-chip i { position: absolute; top: 9%; left: 6%; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: #08090c; }
-[data-open] .loader-chip { color: var(--gold); }
-
 /* ---- The board under everything ---- */
 .coats { position: fixed; z-index: -2; inset: 0; }
 .coats i { position: absolute; inset: 0; opacity: 0; transition: opacity 0.9s; }
@@ -114,21 +98,28 @@ section { position: relative; }
 .track circle { fill: rgb(3 10 34); stroke: #7d8bb5; stroke-width: 6; }
 .track[data-on] circle { stroke: var(--gold); transition: stroke 0.2s 1s; }
 
-/* ---- Kojo Drone ---- */
-.kojo { padding-top: 1rem; }
-.kojo h2 { font-size: clamp(2.4rem, 4.6vw, 4.1rem); }
-.kojo canvas { mask-image: linear-gradient(#000 80%, transparent); width: min(100%, 1480px); margin-inline: auto; height: min(60svh, 40rem); touch-action: pan-y; }
-.kojo .wrap { display: grid; grid-template-columns: 1.7fr 1fr; gap: 1.5rem 3rem; align-items: end; padding-bottom: 4rem; }
-.kojo p { padding-bottom: 0.4rem; }
+/* ---- Khoj-o-Drone ---- */
+.khoj { padding: 5rem 0 4rem; }
+.khoj h2 { font-size: clamp(2.4rem, 4.6vw, 4.1rem); }
+.khoj-top { display: grid; grid-template-columns: 1.25fr 1fr; gap: 1.5rem 4rem; align-items: start; }
+.whole { white-space: nowrap; }
+.khoj-top p + p { margin-top: 0.9rem; }
+.khoj-top strong { color: var(--print); }
+.khoj-stage { position: relative; margin-top: 0.5rem; }
+.khoj-stage canvas { width: min(100%, 1480px); margin-inline: auto; height: min(84svh, 50rem); touch-action: pan-y; cursor: pointer; }
+.khoj-status { position: absolute; z-index: 16; inset: auto 0 0.4rem; max-width: none; min-height: 1.6em; font-weight: 650; text-align: center; color: var(--gold); pointer-events: none; }
+.khoj-facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.5rem 2.5rem; margin-top: 2rem; }
+.khoj-facts dt { padding-top: 0.9rem; border-top: 3px solid var(--gold); font-size: 1.3rem; font-weight: 750; font-stretch: 108%; line-height: 1.2; }
+.khoj-facts dd { margin-top: 0.4rem; color: var(--soft); }
 
 /* ---- Text on one side, model on the other ---- */
-.split { padding-bottom: 5rem; }
+.split { position: relative; padding-bottom: 5rem; }
 .split .wrap { display: flex; align-items: center; min-height: min(80svh, 46rem); pointer-events: none; }
 .words { position: relative; z-index: 1; width: min(100%, 33rem); pointer-events: auto; }
 .words h2 { font-size: clamp(2.5rem, 4.6vw, 4rem); }
 .words > * + * { margin-top: 1.25rem; }
 .stage-side { mask-image: linear-gradient(transparent, #000 14%); position: absolute; right: 0; bottom: 5rem; width: 62%; height: min(80svh, 46rem); touch-action: pan-y; cursor: crosshair; }
-@media (min-width: 861px) { .split .wrap { margin-top: -6rem; } }
+@media (min-width: 861px) { .split .wrap { margin-top: -6rem; } .split-left .wrap { margin-top: 0; } }
 .split-left .wrap { justify-content: flex-end; }
 .split-left .stage-side { right: auto; left: 0; width: 57%; cursor: grab; }
 .split-left .stage-side:active { cursor: grabbing; }
@@ -136,8 +127,31 @@ section { position: relative; }
 .sketch pre { padding: 1.1rem 0 0.9rem; font: 500 0.95rem/1.75 ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace; white-space: normal; color: var(--soft); }
 .sketch span { display: block; padding: 0 1.25rem; white-space: pre; }
 .sketch b { font-weight: 700; color: var(--gold); }
-.sketch .hot { color: var(--print); background: rgb(255 255 255 / 0.1); }
+.sketch [data-now] { color: var(--print); background: rgb(255 255 255 / 0.1); }
 .sketch label { display: block; padding: 0.4rem 1.25rem 1.2rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.programs { display: grid; grid-template-columns: repeat(3, 1fr); background: rgb(0 0 0 / 0.25); }
+.programs button { min-height: 46px; border: 0; font: inherit; font-weight: 700; color: var(--soft); background: none; cursor: pointer; }
+.programs button:hover { background: rgb(255 255 255 / 0.08); }
+.programs [aria-pressed='true'] { color: var(--ink); background: var(--gold); }
+.sketch .serial { max-width: none; margin: 0 1.25rem 0.5rem; padding: 0.45rem 0.8rem; border-radius: 6px; font: 500 0.9rem/1.5 ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace; white-space: pre; background: rgb(0 0 0 / 0.35); }
+.sketch .serial span { display: inline; padding: 0; }
+.sketch output { color: #8dffc0; }
+input[type='text'] { display: block; width: 100%; height: 44px; margin-top: 0.35rem; padding: 0 0.8rem; border: 2px solid rgb(255 255 255 / 0.22); border-radius: 6px; font: 650 1.1rem 'Saira Variable', sans-serif; letter-spacing: 0.08em; color: var(--print); background: rgb(0 0 0 / 0.25); }
+.volt { position: absolute; z-index: 16; top: 0; left: 0; padding: 0.25rem 0.65rem; border-radius: 6px; font-size: 0.92rem; font-weight: 700; line-height: 1.3; white-space: nowrap; color: var(--ink); background: var(--gold); opacity: 0; pointer-events: none; }
+.stage-side > canvas { width: 100%; height: 100%; touch-action: pan-y; }
+.row { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+.stage-side > .pour { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+.photo { position: absolute; visibility: hidden; pointer-events: none; perspective: 1100px; }
+.photo[data-on] { visibility: visible; }
+.photo > div { position: relative; width: 100%; height: 100%; transform: rotateX(calc(var(--y, 0) * -9deg)) rotateY(calc(var(--x, 0) * 13deg)); transition: transform 0.35s ease-out; }
+.photo img { display: block; width: 100%; height: 100%; }
+/* A light passes over the board now and then; the photo itself is the mask */
+.photo i { position: absolute; inset: 0; overflow: hidden; mask: url('/arduino-board.webp') 0 0 / 100% 100%; }
+.photo i::before { content: ''; position: absolute; inset: -20% 0; background: linear-gradient(105deg, transparent 38%, rgb(255 244 214 / 0.5) 50%, transparent 62%); transform: translateX(-110%); }
+@media (prefers-reduced-motion: no-preference) {
+  .photo[data-on] i::before { animation: glint 5.5s 0.3s ease-in-out infinite; }
+  @keyframes glint { 45%, 100% { transform: translateX(110%); } }
+}
 input[type='range'] { display: block; width: 100%; height: 32px; margin-top: 0.25rem; accent-color: var(--gold); cursor: pointer; }
 
 /* ---- Flight controller ---- */
@@ -215,13 +229,22 @@ ol { padding: 0; list-style: none; }
   .nav .wrap { justify-content: space-between; }
   .hero-text { bottom: 1.6rem; }
   .hero p { margin-bottom: 1.1rem; }
-  .kojo { padding-top: 1rem; }
-  .kojo canvas { height: 56svh; }
-  .kojo .wrap, .flight-top, .follower-top { grid-template-columns: 1fr; }
+  .khoj { padding-top: 3rem; }
+  .khoj-stage canvas { height: 58svh; }
+  .khoj-facts { grid-template-columns: 1fr; gap: 1.25rem; }
+  .khoj-top, .flight-top, .follower-top { grid-template-columns: 1fr; }
   .split { padding-bottom: 2rem; }
   .split .wrap { min-height: 0; }
   .words { width: 100%; }
-  .stage-side, .split-left .stage-side { position: static; width: 100%; height: 58svh; }
+  .stage-side, .split-left .stage-side { position: relative; inset: auto; width: 100%; height: 58svh; }
+  .volt { font-size: 0.78rem; }
+  /* The board stands right above its controls, so both are seen at once */
+  .split-left { display: flex; flex-direction: column; }
+  .split-left .wrap, .split-left .words { display: contents; }
+  .split-left .words > * { position: relative; z-index: 16; order: 2; margin-inline: 1.25rem; pointer-events: auto; }
+  .split-left .words > h2, .split-left .words > p { order: 0; }
+  
+  .split-left .stage-side { order: 1; height: 44svh; }
   .flight-stage { height: 66svh; margin-top: 0; }
   .names ul { left: 0.6rem; width: 27%; }
   .names ul:last-child { right: 0.6rem; }
@@ -245,6 +268,6 @@ ol { padding: 0; list-style: none; }
 
 /* ---- The drone that crosses the page, and the parts that rain after it ---- */
 /* They pass over the models but behind the words, so everything stays readable */
-.kojo .wrap, .flight-top, .follower-top, .words, .pcb .wrap, .education .wrap, .end .wrap { position: relative; z-index: 16; }
+.khoj .wrap, .flight-top, .follower-top, .words, .pcb .wrap, .education .wrap, .end .wrap { position: relative; z-index: 16; }
 .flyby { position: fixed; z-index: 15; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 0.4s; }
 @media (prefers-reduced-motion: reduce) { .flyby { display: none; } }

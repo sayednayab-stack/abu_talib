@@ -66,7 +66,8 @@ export function boardTile() {
   const c = document.createElement('canvas');
   c.width = w * k;
   c.height = h * k;
-  const q = c.getContext('2d')!;
+  // Drawn once and read back at once, which is slow by way of the graphics chip
+  const q = c.getContext('2d', { willReadFrequently: true })!;
   q.scale(k, k);
   q.strokeStyle = '#86aeff';
   q.lineJoin = q.lineCap = 'round';

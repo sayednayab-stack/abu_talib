@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { isOpen, whenOpen } from '../boot';
+import { isOpen, quietly, whenOpen } from '../boot';
 
 /** Pointer over a stage: x and y run from -1 to 1, y up */
 export interface Pointer {
@@ -214,6 +214,7 @@ const tick = () => new Promise<void>((go) => requestAnimationFrame(() => setTime
 export async function breath() {
   // Behind the loading screen there is nothing to keep moving, so the work goes straight on
   if (!isOpen()) return new Promise<void>((go) => setTimeout(go));
+  await quietly();
   await tick();
   if (!gl || !stages.size) return;
   for (let i = 0; scrollY < innerHeight * 0.2 && (i < 4 || performance.now() - Math.max(touched, scrolled) < 300); i++) await tick();

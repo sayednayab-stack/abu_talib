@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { View } from './scenes/engine';
-import { announce, isOpen } from './boot';
+import { announce, isOpen, quietly } from './boot';
 
 type Engine = typeof import('./scenes/engine');
 interface StageProps<V extends View> {
@@ -28,6 +28,7 @@ async function work() {
     const run = waiting.shift()!.run();
     // Before the page opens they may overlap: the graphics chip can then prepare several at once
     await run;
+    await quietly();
   }
   working = false;
 }

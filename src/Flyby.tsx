@@ -1,15 +1,17 @@
 import { useEffect, useRef } from 'react';
 import { whenOpen } from './boot';
 
-// The drone flies as the page opens and the parts fall as soon as it has gone. After that the drone
-// returns 10 seconds after each shower starts, and the parts fall 7 seconds after each flight ends.
-const DRONE_GAP = 10000;
-const RAIN_GAP = 7000;
+// Once, as the page opens: the drone flies over while the parts fall around it. After that only a few small
+// black scouts dart through, each on its own way and back again after a short while.
+const SCOUTS = 4;
+const SCOUTS_PHONE = 3;
+const SCOUT_GAP = [150, 900];
 const FLIGHT = 6800;
 
 type Ctx = CanvasRenderingContext2D;
 type Spark = { x: number; y: number; vx: number; vy: number; life: number; max: number; r: number; c: string };
 type Part = { kind: Kind; at: number; x: number; y: number; vx: number; vy: number; a: number; va: number; z: number; u: number; hue: string; bands: string[]; landed: number };
+type Scout = { x: number; y: number; vx: number; vy: number; r: number; size: number; path: { x: number; y: number; rest: number }[]; since: number; born: number; tail: number[][] };
 type Kind = keyof typeof DRAW;
 
 const GOLD = '#ffc65c';
@@ -370,12 +372,53 @@ function quad(ctx: Ctx, time: number, ghost: boolean) {
   ctx.restore();
 }
 
+/** The scout: small and black, seen by its rim of light and the red flash on its back. About 60 units across. */
+function scoutBody(ctx: Ctx, time: number, flash: number) {
+  if (flash > 0.05) {
+    const g = ctx.createRadialGradient(0, 4, 0, 0, 4, 88);
+    g.addColorStop(0, `rgba(255,56,48,${0.95 * flash})`);
+    g.addColorStop(0.35, `rgba(255,30,30,${0.42 * flash})`);
+    g.addColorStop(1, 'rgba(255,20,20,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 4, 88, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.lineCap = 'round';
+  const arms = () => { ctx.beginPath(); ctx.moveTo(-17, -15); ctx.lineTo(17, 15); ctx.moveTo(17, -15); ctx.lineTo(-17, 15); ctx.stroke(); };
+  ctx.strokeStyle = 'rgba(176,196,236,0.6)'; ctx.lineWidth = 6.4; arms();
+  ctx.strokeStyle = '#07080b'; ctx.lineWidth = 4.6; arms();
+  [[-17, -15], [17, -15], [-17, 15], [17, 15]].forEach(([x, y], i) => {
+    ctx.fillStyle = 'rgba(200,214,245,0.13)';
+    ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate((i % 3 ? 1 : -1) * time * 0.07);
+    ctx.fillStyle = 'rgba(225,233,250,0.42)';
+    ctx.beginPath(); ctx.ellipse(0, 0, 11.5, 1.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#07080b';
+    ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.fillStyle = '#0a0b0f';
+  ctx.strokeStyle = 'rgba(176,196,236,0.75)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath(); ctx.moveTo(0, -17); ctx.lineTo(8, -5); ctx.lineTo(6.5, 12); ctx.lineTo(-6.5, 12); ctx.lineTo(-8, -5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = flash > 0.05 ? '#ff2a2a' : '#4a0d10';
+  ctx.beginPath(); ctx.arc(0, 4, 3, 0, Math.PI * 2); ctx.fill();
+  if (flash <= 0.05) return;
+  // The lamp itself; its glow lies behind the body, which stays black
+  const lamp = ctx.createRadialGradient(0, 4, 0, 0, 4, 11);
+  lamp.addColorStop(0, `rgba(255,225,215,${flash})`);
+  lamp.addColorStop(0.3, `rgba(255,50,42,${0.9 * flash})`);
+  lamp.addColorStop(1, 'rgba(255,20,20,0)');
+  ctx.fillStyle = lamp;
+  ctx.beginPath(); ctx.arc(0, 4, 11, 0, Math.PI * 2); ctx.fill();
+}
+
 let [hush, back] = [0, 0];
 const quiet = () => document.hidden || performance.now() < hush;
 /** Sets either one off by hand, or keeps both away for a while */
 export const show = { drone: () => {}, parts: () => {}, quiet: (_ms: number) => {} };
 
-/** A drone swoops across the page, then a shower of electronic parts falls from above */
+/** A drone swoops across the page and a shower of electronic parts falls around it; after that small black scouts keep passing */
 export function Flyby() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -384,7 +427,7 @@ export function Flyby() {
     const ctx = cv.getContext('2d')!;
     let w = 0, h = 0, dpr = 1;
     const size = () => {
-      dpr = Math.min(devicePixelRatio || 1, 2);
+      dpr = Math.min(devicePixelRatio || 1, 1.5);
       w = innerWidth; h = innerHeight;
       cv.width = w * dpr; cv.height = h * dpr;
     };
@@ -395,6 +438,9 @@ export function Flyby() {
     let trail: { x: number; y: number; r: number; s: number; sq: number }[] = [];
     let sparks: Spark[] = [];
     let parts: Part[] = [];
+    let scouts: Scout[] = [];
+    const waits = new Set<number>();
+    const wait = (go: () => void, ms: number) => { const id = window.setTimeout(() => { waits.delete(id); go(); }, ms); waits.add(id); };
     let raf = 0, last = 0, timer = 0;
 
     // The pointer knocks falling parts aside
@@ -487,6 +533,72 @@ export function Flyby() {
       }
     };
 
+    /** In over any edge, past one to three places on the screen, and out over any other */
+    const sendScout = () => {
+      if (!alive) return;
+      if (quiet()) return wait(sendScout, 1000);
+      const now = performance.now();
+      const edge = (n: number) => { const [a, b] = [rand(0.1, 0.9) * w, rand(0.1, 0.9) * h]; return [{ x: a, y: -90 }, { x: w + 90, y: b }, { x: a, y: h + 90 }, { x: -90, y: b }][n]; };
+      const from = Math.floor(rand(0, 4));
+      const path = Array.from({ length: Math.floor(rand(4, 8)) }, () => ({ x: rand(0.12, 0.88) * w, y: rand(0.12, 0.88) * h, rest: Math.random() < 0.3 ? rand(0.35, 0.8) : 0 }));
+      path.push({ ...edge((from + 1 + Math.floor(rand(0, 3))) % 4), rest: 0 });
+      const start = edge(from);
+      scouts.push({ ...start, vx: 0, vy: 0, r: Math.atan2(path[0].y - start.y, path[0].x - start.x) + Math.PI / 2, size: Math.min(Math.max(w * 0.045, 38), 62) * rand(0.8, 1.15), path, since: now, born: now - rand(0, 1000), tail: [] });
+      run();
+    };
+
+    const drawScout = (s: Scout, now: number, dt: number) => {
+      const goal = s.path[0], out = s.path.length === 1;
+      const dx = goal.x - s.x, dy = goal.y - s.y, far = Math.hypot(dx, dy) || 1;
+      const top = Math.min(Math.max(Math.hypot(w, h) * 0.8, 620), 1400);
+      // It brakes only for a place where it wants to look around
+      const want = goal.rest ? Math.min(top, far * 5) : top;
+      const grip = 1 - Math.exp(-(goal.rest ? 7 : 5) * dt);
+      s.vx += ((dx / far) * want - s.vx) * grip; s.vy += ((dy / far) * want - s.vy) * grip;
+      // They keep out of each other's way
+      for (const o of scouts) {
+        const [ax, ay] = [s.x - o.x, s.y - o.y], near = Math.hypot(ax, ay), room = (s.size + o.size) * 1.5;
+        if (o === s || near > room) continue;
+        const push = (1 - near / room) * 5200 * dt;
+        s.vx += (ax / (near + 1)) * push; s.vy += (ay / (near + 1)) * push;
+      }
+      s.x += s.vx * dt; s.y += s.vy * dt;
+      if (goal.rest && far < 24) { goal.rest -= dt; if (goal.rest <= 0) { s.path.shift(); s.since = now; } }
+      else if (!out && ((!goal.rest && far < 170) || now - s.since > 2200)) { s.path.shift(); s.since = now; }
+      if ((out && (s.x < -70 || s.x > w + 70 || s.y < -70 || s.y > h + 70)) || now - s.born > 16000) {
+        scouts = scouts.filter((o) => o !== s);
+        wait(sendScout, rand(SCOUT_GAP[0], SCOUT_GAP[1]));
+        return;
+      }
+      const speed = Math.hypot(s.vx, s.vy);
+      let turn = 0;
+      if (speed > 60) {
+        const to = Math.atan2(s.vy, s.vx) + Math.PI / 2 - s.r;
+        turn = Math.atan2(Math.sin(to), Math.cos(to));
+        s.r += turn * (1 - Math.exp(-11 * dt));
+      }
+      // Two short flashes, then dark
+      const beat = (now - s.born) % 1000;
+      const flash = Math.max(0, 1 - beat / 210, beat > 260 ? 1 - (beat - 260) / 260 : 0);
+      s.tail.push([s.x, s.y, 0.25 + flash * 0.75]);
+      if (s.tail.length > 14) s.tail.shift();
+      const k = s.size / 60;
+      ctx.save();
+      ctx.lineCap = 'round';
+      s.tail.forEach(([x, y, lit], i) => {
+        if (!i) return;
+        const f = i / s.tail.length;
+        ctx.strokeStyle = `rgba(255,45,45,${0.75 * f * f * lit * Math.min(1, speed / 500)})`;
+        ctx.lineWidth = 5 * k * f;
+        ctx.beginPath(); ctx.moveTo(s.tail[i - 1][0], s.tail[i - 1][1]); ctx.lineTo(x, y); ctx.stroke();
+      });
+      ctx.restore();
+      ctx.save();
+      ctx.translate(s.x, s.y); ctx.rotate(s.r); ctx.scale(k * (1 - Math.min(0.45, Math.abs(turn) * 0.6)), k);
+      scoutBody(ctx, now, flash);
+      ctx.restore();
+    };
+
     const drawParts = (now: number, dt: number) => {
       parts = parts.filter((p) => !p.landed || now - p.landed < 2600);
       for (const p of parts) {
@@ -523,8 +635,13 @@ export function Flyby() {
       last = now;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
+      if (now < hush) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       drawParts(now, dt);
       if (flight) drawDrone(now);
+      for (const s of scouts) drawScout(s, now, dt);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       sparks = sparks.filter((p) => (p.life -= dt) > 0);
@@ -535,7 +652,7 @@ export function Flyby() {
         ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
-      if (flight || parts.length || sparks.length) raf = requestAnimationFrame(frame);
+      if (flight || parts.length || sparks.length || scouts.length) raf = requestAnimationFrame(frame);
       else { raf = 0; ctx.clearRect(0, 0, w, h); }
     };
     const run = () => {
@@ -544,23 +661,24 @@ export function Flyby() {
       raf = requestAnimationFrame(frame);
     };
 
-    let alive = true, first = true;
+    let alive = true, first = true, out = false;
     const later = (go: () => void, ms: number) => { clearTimeout(timer); timer = window.setTimeout(go, ms); };
     const launchDrone = () => {
       if (!alive) return;
-      if (quiet()) return later(launchDrone, DRONE_GAP);
+      if (quiet()) return later(launchDrone, 1000);
       clearTimeout(timer);
       flight = performance.now();
       trail = [];
+      if (first) launchRain();
+      first = false;
       run();
     };
     const gone = () => {
-      later(launchRain, first ? 0 : RAIN_GAP);
-      first = false;
+      if (out) return;
+      out = true;
+      for (let i = 0; i < (w < 700 ? SCOUTS_PHONE : SCOUTS); i++) wait(sendScout, 700 + i * 450);
     };
     const launchRain = () => {
-      later(launchDrone, DRONE_GAP);
-      if (quiet()) return;
       const now = performance.now();
       const unit = Math.min(Math.max(w / 46, 20), 34);
       const n = Math.round(Math.min(Math.max(w / 11, 50), 130));
@@ -588,7 +706,7 @@ export function Flyby() {
     show.parts = () => { if (parts.length < 200) launchRain(); };
     // Wait for the loading screen to fade so the first flight is seen
     whenOpen(() => later(launchDrone, 500));
-    return () => { alive = false; clearTimeout(timer); cancelAnimationFrame(raf); removeEventListener('resize', size); removeEventListener('pointermove', move); document.documentElement.removeEventListener('pointerleave', leave); };
+    return () => { alive = false; clearTimeout(timer); waits.forEach(clearTimeout); cancelAnimationFrame(raf); removeEventListener('resize', size); removeEventListener('pointermove', move); document.documentElement.removeEventListener('pointerleave', leave); };
   }, []);
   return <canvas ref={ref} className="flyby" aria-hidden="true" />;
 }

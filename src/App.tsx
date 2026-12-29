@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CONTACT, PERSON } from './data';
 import { pcb } from './scenes/pcb';
-import type { Board } from './scenes/board';
+import type { Board, Program } from './scenes/board';
 import type { Flight } from './scenes/flight';
 import type { Follower } from './scenes/follower';
 import { Scope } from './Scope';
-import { Loader } from './Loader';
+import { RealBoard } from './RealBoard';
 import { Stage } from './Stage';
 import { Backdrop, Pins } from './Backdrop';
 import { Flyby, show } from './Flyby';
@@ -62,6 +62,35 @@ function Hero() {
         <a className="button" href="#projects">See what I've built</a>
       </div>
     </header>
+  );
+}
+
+const KHOJ = [
+  ['Kit from IIT Bombay', 'We were selected, so they sent our team the real hardware to build and fly.'],
+  ['Nobody steers', 'There is no pilot. A computer does the flying and sends its commands over ELRS, a long-range radio link.'],
+  ['Codes on the map', 'ArUco codes are black and white squares a camera can read. They tell it exactly where everything is.'],
+  ['8.5 × 8.5 training map', 'Our practice arena, where the drone learns to fly the mission on its own.'],
+];
+/** e-Yantra, the robotics competition of IIT Bombay */
+function KhojProject() {
+  const status = useRef<HTMLParagraphElement>(null);
+  return (
+    <section className="khoj" id="projects">
+      <div className="wrap khoj-top">
+        <h2>Selected in <span className="whole">e-Yantra</span>, IIT Bombay's robotics competition</h2>
+        <div>
+          <p>My team is in <strong>Khoj-o-Drone</strong>, a theme of e-Yantra 2026-27. <i>Khoj</i> means search: a small drone has to find survivors in a disaster zone, all by itself.</p>
+          <p>Try it. You can't steer this one either. Tap the map to call for help, and it works out its own way around the rubble.</p>
+        </div>
+      </div>
+      <div className="khoj-stage">
+        <Stage label="A small drone that finds its own way over a map with ArUco codes, rubble and survivors" load={async () => (await import('./scenes/khoj')).khoj((text) => { if (status.current) status.current.textContent = text; })} />
+        <p className="khoj-status" ref={status} />
+      </div>
+      <dl className="wrap khoj-facts">
+        {KHOJ.map(([name, text]) => <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}
+      </dl>
+    </section>
   );
 }
 
@@ -143,35 +172,92 @@ function FlightProject() {
   );
 }
 
+const SKETCHES: Record<Program, { name: string; label: string; min: number; max: number; step: number; start: number; code: (ms: number, word: string) => ReactNode[] }> = {
+  blink: {
+    name: 'Blink', label: 'Delay', min: 60, max: 1200, step: 20, start: 500,
+    code: (ms) => ['void loop() {', <>  digitalWrite(<b>13</b>, HIGH);</>, <>  delay(<b>{ms}</b>);</>, <>  digitalWrite(<b>13</b>, LOW);</>, <>  delay(<b>{ms}</b>);</>, '}'],
+  },
+  morse: {
+    name: 'Morse', label: 'Length of a dot', min: 60, max: 300, step: 10, start: 130,
+    code: (ms, word) => [<>String word = <b>"{word}"</b>;</>, 'void loop() {', <>  for (char c : word) morse(c, <b>{ms}</b>);</>, <>  delay(<b>{ms * 7}</b>);</>, '}'],
+  },
+  servo: {
+    name: 'Servo', label: 'Delay per degree', min: 2, max: 16, step: 1, start: 5,
+    code: (ms) => ['#include <Servo.h>', 'void loop() {', <>  for (int a = 0; a {'<'} <b>360</b>; a++) {'{'}</>, '    arm.write(abs(a - 180));', <>    delay(<b>{ms}</b>);</>, '  }', '}'],
+  },
+};
+const POWER = ['Power in', 'AMS1117 5.0 makes 5 V', 'AMS1117 3.3 makes 3.3 V', 'ATmega328P-U'];
+
 function BoardProject() {
   const view = useRef<Board>();
-  const [ms, setMs] = useState(500);
-  const now = useRef(ms);
-  now.current = ms;
+  const code = useRef<HTMLPreElement>(null);
+  const out = useRef<HTMLOutputElement>(null);
+  const tags = useRef<HTMLElement[]>([]);
+  const [program, setProgram] = useState<Program>('blink');
+  const [speeds, setSpeeds] = useState({ blink: SKETCHES.blink.start, morse: SKETCHES.morse.start, servo: SKETCHES.servo.start });
+  const [word, setWord] = useState('ABU');
+  const [power, setPower] = useState(false);
+  const [real, setReal] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const { label, min, max, step, code: lines } = SKETCHES[program];
+  const ms = speeds[program];
+  // The board follows whatever is on the page, also when it is ready later than the page
+  const tell = () => {
+    view.current?.delay(ms);
+    view.current?.load(program);
+    view.current?.power(power);
+  };
+  const latest = useRef(tell);
+  latest.current = tell;
+  useEffect(() => latest.current(), [ms, program, power]);
+  useEffect(() => view.current?.word(word), [word]);
   return (
-    <section className="split split-left" id="board">
-      <Track />
-      <div className="wrap">
-        <div className="words">
-          <h2>Custom Arduino board</h2>
-          <p>I know the Arduino Uno well enough to make my own. This is the first program everyone runs on one. Slide the delay and the light on the board follows. Drag the board to turn it.</p>
-          <div className="sketch">
-            <pre aria-hidden="true">
-              <span>void loop() {'{'}</span>
-              <span>  digitalWrite(<b>13</b>, HIGH);</span>
-              <span className="hot">  delay(<b>{ms}</b>);</span>
-              <span>  digitalWrite(<b>13</b>, LOW);</span>
-              <span className="hot">  delay(<b>{ms}</b>);</span>
-              <span>{'}'}</span>
-            </pre>
-            <label>
-              Delay: {ms} ms
-              <input type="range" min={60} max={1200} step={20} value={ms} onChange={(e) => { const v = Number(e.target.value); setMs(v); view.current?.delay(v); }} />
-            </label>
+    <section id="board">
+      <div className="split split-left">
+        <Track />
+        <div className="wrap">
+          <div className="words">
+            <h2>Custom Arduino board</h2>
+            <p>I designed and built my own Arduino Uno. This version has no USB, so every program goes in through an external programmer. Pick one and watch. Drag the board to turn it.</p>
+            <div className="sketch">
+              <div className="programs" role="group" aria-label="Program">
+                {(Object.keys(SKETCHES) as Program[]).map((p) => <button key={p} type="button" aria-pressed={p === program} onClick={() => { setProgram(p); setReal(false); }}>{SKETCHES[p].name}</button>)}
+              </div>
+              <pre key={program} ref={code} aria-hidden="true">
+                {lines(ms, word).map((l, i) => <span key={i}>{l}</span>)}
+              </pre>
+              <p className="serial"><span>Board says</span> <output ref={out} aria-live="off" /></p>
+              {program === 'morse' && (
+                <label>
+                  Your word
+                  <input type="text" value={word} maxLength={10} autoComplete="off" spellCheck={false} onChange={(e) => setWord(e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, ''))} />
+                </label>
+              )}
+              <label>
+                {label}: {ms} ms
+                <input type="range" min={min} max={max} step={step} value={ms} onChange={(e) => setSpeeds({ ...speeds, [program]: Number(e.target.value) })} />
+              </label>
+            </div>
+            <div className="row">
+              <button type="button" className="button" onClick={() => { setPower(!power); setReal(false); }}>{power ? 'Hide the power' : 'Follow the power'}</button>
+              <button type="button" className="button" onClick={() => { setReal(!real); setPower(false); }}>{real ? 'Back to 3D' : 'See the real board'}</button>
+            </div>
           </div>
         </div>
+        <div className="stage-side" ref={stage}>
+          <Stage<Board>
+            label="His black Arduino-style board with a screw terminal, two regulators and an ATmega328P-U, running the chosen program"
+            load={async () => (await import('./scenes/board')).board({
+              say: (text) => { if (out.current) out.current.textContent = text; },
+              line: (n) => [...(code.current?.children ?? [])].forEach((l, i) => l.toggleAttribute('data-now', i === n)),
+              tags: tags.current,
+            })}
+            onReady={(v) => { view.current = v; v.word(word); latest.current(); }}
+          />
+          <RealBoard on={real} model={() => stage.current?.querySelector('canvas')} />
+          {POWER.map((n, i) => <span key={n} className="volt" aria-hidden={!power} ref={(e) => { if (e) tags.current[i] = e; }}>{n}</span>)}
+        </div>
       </div>
-      <Stage<Board> className="stage-side" label="A black Arduino-style board with gold contacts and a blinking light" load={async () => (await import('./scenes/board')).board()} onReady={(v) => { view.current = v; v.delay(now.current); }} />
     </section>
   );
 }
@@ -254,7 +340,6 @@ const LINKS = [
 export function App() {
   return (
     <>
-      <Loader />
       <Backdrop />
       <Flyby />
       <Pins />
@@ -268,13 +353,7 @@ export function App() {
       </nav>
       <Hero />
       <main>
-        <section className="kojo" id="projects">
-          <Stage label="A line drawing of a drone that draws itself and takes off" load={async () => (await import('./scenes/kojo')).kojo()} />
-          <div className="wrap">
-            <h2>My drone idea was selected by IIT Bombay</h2>
-            <p>It's called the Kojo Drone. Every build starts on the drawing board, so watch this one leave it.</p>
-          </div>
-        </section>
+        <KhojProject />
         <FlightProject />
         <BoardProject />
         <FollowerProject />

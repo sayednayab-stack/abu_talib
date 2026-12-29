@@ -4,12 +4,53 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Abu Talib | Electronics, PCB design and robots</title>
-    <meta name="description" content="Abu Talib is a 5th semester Electronics student who designs circuit boards and builds robots and drones. His Kojo Drone idea was selected by IIT Bombay." />
+    <meta name="description" content="Abu Talib is a 5th semester Electronics student who designs circuit boards and builds robots and drones. His team was selected in e-Yantra, the robotics competition of IIT Bombay, with the Khoj-o-Drone theme." />
     <meta name="theme-color" content="#0a3192" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="preload" as="image" href="/abu-talib.webp" />
+    <style>
+      /* The splash screen is part of the page itself, so it is there before anything has loaded. Everything that moves is a
+         transform or an opacity: the graphics chip does those alone, also while the page is busy preparing its scenes. */
+      body { margin: 0; background: #051640; }
+      .splash { --h: clamp(230px, 30vw, 360px); position: fixed; z-index: 20; inset: 0; overflow: hidden; background: #051640; }
+      .splash-board, .splash-glow { position: absolute; top: 50%; left: 50%; }
+      .splash-board { width: 100%; height: var(--h); transform: translate(-50%, -50%); }
+      .splash-half { position: absolute; inset: 0 50% 0 0; overflow: hidden; background: #12357f; -webkit-mask: var(--tracks) 100% 50% / auto 100% no-repeat; mask: var(--tracks) 100% 50% / auto 100% no-repeat; --tracks: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1400 0 2000 364' width='2000' height='364'%3E%3Cpath fill='none' stroke='%23000' stroke-width='7' stroke-linejoin='round' d='M-1400 96H250L300 146H600M-1400 122H240L282 164H600M-1400 182H600M-1400 242H240L282 200H600M-1400 268H250L300 218H600'/%3E%3C/svg%3E"); }
+      .splash-half + .splash-half { transform: translateX(100%) scaleX(-1); }
+      .splash-half i, .splash-half b { position: absolute; inset: 0; will-change: transform; }
+      .splash-half i { background: linear-gradient(90deg, #ffc65c calc(100% - 110px), #fff6df); transform: translateX(calc((var(--loaded, 0) * 0.86 + 0.14 - 1) * 100%)); transition: transform 2.4s cubic-bezier(0.25, 0.5, 0.3, 1); }
+      .splash-half b { background: linear-gradient(90deg, transparent calc(100% - 170px), #fff calc(100% - 8px), transparent); opacity: 0.55; transform: translateX(-100%); }
+      .splash-glow { width: calc(var(--h) * 2.4); height: calc(var(--h) * 2.4); margin: calc(var(--h) * -1.2); border-radius: 50%; background: radial-gradient(closest-side, rgb(255 198 92 / 0.42), rgb(255 198 92 / 0.12) 45%, transparent); opacity: 0; transition: opacity 0.4s; }
+      .splash-chip { position: absolute; top: 50%; left: 50%; display: grid; place-items: center; width: calc(var(--h) * 0.75); height: calc(var(--h) * 0.5); border-radius: 9px; background: linear-gradient(150deg, #262b34, #0f1115); box-shadow: 0 18px 34px rgb(1 6 22 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.12); transform: translate(-50%, -50%); font: 750 calc(var(--h) * 0.083) 'Saira Variable', sans-serif; font-stretch: 112%; }
+      .splash-chip span { grid-area: 1 / 1; opacity: 0; color: #7d8696; transition: opacity 0.35s; }
+      .splash-chip span + span { color: #ffc65c; }
+      .splash-chip u { position: absolute; top: 9%; left: 6%; width: 4%; aspect-ratio: 1; border-radius: 50%; background: #07080b; }
+      [data-named] .splash-chip span:not(span + span), [data-lit] .splash-chip span + span, [data-lit] .splash-glow { opacity: 1; }
+      [data-lit] .splash-half i { transition-duration: 0.45s; }
+      [data-open] .splash { opacity: 0; visibility: hidden; transition: opacity 0.55s 0.35s cubic-bezier(0.4, 0, 0.6, 1), visibility 0s 0.95s; pointer-events: none; }
+      @media (prefers-reduced-motion: no-preference) {
+        .splash-half b { animation: splash-pulse 1.7s linear infinite; }
+        @keyframes splash-pulse { to { transform: translateX(170px); } }
+        .splash-board, .splash-glow { will-change: transform; }
+        /* Through the chip and onto the board behind it, which opens on a chip as well */
+        [data-open] .splash-board { transform: translate(-50%, -50%) scale(5.5); transition: transform 0.9s cubic-bezier(0.5, 0, 0.7, 0.55); }
+        [data-open] .splash-glow { transform: scale(3); transition: transform 0.9s cubic-bezier(0.5, 0, 0.7, 0.55); }
+      }
+      /* If the page never gets going, nobody is left in front of a closed door */
+      .splash { animation: splash-rescue 0s 25s forwards; }
+      @keyframes splash-rescue { to { visibility: hidden; } }
+    </style>
+    <noscript><style>.splash { display: none; }</style></noscript>
   </head>
   <body>
+    <div class="splash" role="status" aria-label="Loading">
+      <div class="splash-glow"></div>
+      <div class="splash-board">
+        <div class="splash-half"><i></i><b></b></div>
+        <div class="splash-half"><i></i><b></b></div>
+        <div class="splash-chip"><u></u><span>ABU TALIB</span><span aria-hidden="true">ABU TALIB</span></div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
