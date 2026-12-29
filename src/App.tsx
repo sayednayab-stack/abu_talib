@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { CONTACT, PERSON } from './data';
-import { boardTile } from './scenes/route';
 import { pcb } from './scenes/pcb';
 import type { Board } from './scenes/board';
 import type { Flight } from './scenes/flight';
@@ -8,6 +7,8 @@ import type { Follower } from './scenes/follower';
 import { Scope } from './Scope';
 import { Loader } from './Loader';
 import { Stage } from './Stage';
+import { Backdrop, Pins } from './Backdrop';
+import { Flyby, show } from './Flyby';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -15,7 +16,10 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function Track({ flip }: { flip?: boolean }) {
   const ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
-    const eye = new IntersectionObserver(([e]) => e.isIntersecting && (ref.current!.dataset.on = ''), { rootMargin: '0px 0px -22% 0px' });
+    const eye = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) ref.current!.dataset.on = '';
+      ref.current!.toggleAttribute('data-run', e.isIntersecting);
+    }, { rootMargin: '0px 0px -22% 0px' });
     eye.observe(ref.current!);
     return () => eye.disconnect();
   }, []);
@@ -26,6 +30,7 @@ function Track({ flip }: { flip?: boolean }) {
         <g key={p}>
           <path d={p} />
           <path d={p} pathLength={1} className="live" />
+          <path d={p} pathLength={1} className="flow" />
         </g>
       ))}
       {[40, 64, 88].map((x) => (
@@ -60,35 +65,76 @@ function Hero() {
   );
 }
 
+/** What is on the flight controller, in the order the scene points at it */
+const LEFT = [
+  ['ESP32-WROOM-32', 'The processor, with Wi-Fi and Bluetooth'],
+  ['GPS port', 'Tells it where it is'],
+  ['Voltage regulator', 'Keeps the supply steady'],
+  ['Power inductor', 'Smooths the battery current'],
+  ['MPU6050', 'Feels every tilt and turn'],
+  ['M1 to M4', 'One output for each motor'],
+  ['BOOT button', 'Gets it ready for new code'],
+];
+const RIGHT = [
+  ['Capacitors and resistors', 'Filter noise and set levels'],
+  ['BMP280', 'Reads height from air pressure'],
+  ['HMC5883L', 'The compass'],
+  ['CH340C', 'Translates USB for the processor'],
+  ['RST button', 'Starts it over'],
+  ['USB-C', 'Power and programming'],
+];
+const STORY = 21000;
+
 function FlightProject() {
   const meters = useRef<HTMLElement[]>([]);
   const tags = useRef<HTMLElement[]>([]);
+  const lines = useRef<SVGElement[]>([]);
+  const stage = useRef<HTMLDivElement>(null);
   const view = useRef<Flight>();
-  const [apart, setApart] = useState(false);
-  const now = useRef(apart);
-  now.current = apart;
+  const [brain, setBrain] = useState(false);
+  const now = useRef(brain);
+  now.current = brain;
+  const play = (on: boolean) => {
+    view.current?.brain(on);
+    setBrain(on);
+    // Nothing falls through the picture while the names are being read
+    show.quiet(on ? STORY : 0);
+    if (on) stage.current!.scrollIntoView({ block: 'center' });
+  };
   return (
-    <section className="flight">
+    <section className="flight" id="flight">
       <Track flip />
       <div className="wrap flight-top">
         <h2>Modular flight controller</h2>
         <div>
-          <p>The brain of a drone, split into modules that stack, so one part can change without redoing the rest. Sweep across the drone to give it a push, and watch its four motors bring it back level.</p>
-          <button type="button" className="button" aria-pressed={apart} onClick={() => { view.current?.apart(!apart); setApart(!apart); }}>
-            {apart ? 'Put it back together' : 'Take it apart'}
-          </button>
+          <p>The brain of a drone, split into modules that stack, so one part can change without redoing the rest. Sweep across the drone to give it a push, and watch its four motors bring it back level. Then look at the board that does the thinking.</p>
+          <button type="button" className="button" onClick={() => play(true)}>See brain</button>
         </div>
       </div>
-      <div className="flight-stage">
+      <div className="flight-stage" ref={stage}>
         <Stage<Flight>
-          label="A drone that levels itself after every push"
-          load={async () => (await import('./scenes/flight')).flight(meters.current, tags.current)}
-          onReady={(v) => { view.current = v; v.apart(now.current); }}
+          label={brain ? 'The flight controller board: its parts drop into place, it turns around, and every part lifts off to show its name' : 'A drone that levels itself after every push'}
+          load={async () => (await import('./scenes/flight')).flight(meters.current, tags.current, lines.current)}
+          onReady={(v) => { view.current = v; if (now.current) v.brain(true); }}
         />
-        {['Power', 'Brain', 'Motion sensor', 'Radio'].map((n, i) => (
-          <span key={n} className="tag" ref={(e) => { if (e) tags.current[i] = e; }}>{n}</span>
-        ))}
-        <div className="meters" data-off={apart || undefined} aria-hidden="true">
+        <div className="names" aria-hidden={!brain}>
+          <svg aria-hidden="true">
+            {[...LEFT, ...RIGHT].map(([n], i) => <polyline key={n} ref={(e) => { if (e) lines.current[i] = e; }} />)}
+          </svg>
+          {[LEFT, RIGHT].map((side, s) => (
+            <ul key={s}>
+              {side.map(([n, text], i) => (
+                <li key={n} ref={(e) => { if (e) tags.current[s * LEFT.length + i] = e; }}><strong>{n}</strong><span>{text}</span></li>
+              ))}
+            </ul>
+          ))}
+        </div>
+        {brain && (
+          <div className="replay">
+            <button type="button" className="button" onClick={() => play(false)}>Back to the drone</button>
+          </div>
+        )}
+        <div className="meters" data-off={brain || undefined} aria-hidden="true">
           <div>{[0, 1, 2, 3].map((i) => <i key={i}><b ref={(e) => { if (e) meters.current[i] = e; }} /></i>)}</div>
           Motor power
         </div>
@@ -103,7 +149,7 @@ function BoardProject() {
   const now = useRef(ms);
   now.current = ms;
   return (
-    <section className="split split-left">
+    <section className="split split-left" id="board">
       <Track />
       <div className="wrap">
         <div className="words">
@@ -137,7 +183,7 @@ function FollowerProject() {
   const [pen, setPen] = useState(false);
   const [drawn, setDrawn] = useState(false);
   return (
-    <section className="follower">
+    <section className="follower" id="follower">
       <Track flip />
       <div className="wrap follower-top">
         <h2>Line follower robot</h2>
@@ -206,12 +252,12 @@ const LINKS = [
 ].filter(Boolean) as string[][];
 
 export function App() {
-  useEffect(() => {
-    boardTile().then((url) => document.documentElement.style.setProperty('--tracks', url));
-  }, []);
   return (
     <>
       <Loader />
+      <Backdrop />
+      <Flyby />
+      <Pins />
       <nav className="nav" aria-label="Main">
         <div className="wrap">
           <a href="#projects">Projects</a>
@@ -232,7 +278,7 @@ export function App() {
         <FlightProject />
         <BoardProject />
         <FollowerProject />
-        <section className="split">
+        <section className="split" id="arm">
           <Track />
           <div className="wrap">
             <div className="words">
@@ -260,9 +306,17 @@ export function App() {
               <ul>{LINKS.map(([n, href, text]) => <li key={n}><a className="button" href={href}>{text}</a></li>)}</ul>
             </>
           )}
-          <p>{PERSON.name}</p>
+          {!still && (
+            <div className="again">
+              <h2>One more flight?</h2>
+              <p>Send the drone around again, or drop another handful of parts and knock them about.</p>
+              <button type="button" className="button" onClick={() => show.drone()}>Fly the drone</button>
+              <button type="button" className="button" onClick={() => show.parts()}>Drop the parts</button>
+            </div>
+          )}
           <a href="#top">Back to top</a>
         </div>
+        <p className="sign">{PERSON.name}</p>
       </footer>
     </>
   );

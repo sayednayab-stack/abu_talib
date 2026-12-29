@@ -12,7 +12,7 @@ function slab() {
   const holes = [[-x + 4, -y + 3.5], [x - 4.5, -y + 8.5], [x - 4.5, y - 9], [-x + 17, y - 3.4]];
   for (const [a, b] of holes) {
     const h = new THREE.Path();
-    h.absarc(a, b, 1.6, 0, 6.2832);
+    h.absarc(a, b, 1.6, 0, Math.PI * 2);
     s.holes.push(h);
   }
   const keep: Block[] = [[-2, -D / 2, 38, 5], [-22, D / 2 - 5, 56, 5], [-6, 9, 40, 12], [-36, -24, 14, 16], [-36, 8, 15, 14], [4, -9, 24, 8]].map(([a, b, w, h]) => ({ x: a + W / 2, y: b + D / 2, w, h }));

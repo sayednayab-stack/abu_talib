@@ -58,7 +58,7 @@ export function routes(w: number, h: number, cell: number, tries: number, seed: 
   return out;
 }
 
-/** The page's own background, as a repeating picture */
+/** The page's own background, as a repeating picture: faint enough to lie behind text, and at full strength */
 export function boardTile() {
   const [w, h] = [1440, 1200];
   const paths = routes(w, h, 12, 150, 77);
@@ -68,20 +68,26 @@ export function boardTile() {
   c.height = h * k;
   const q = c.getContext('2d')!;
   q.scale(k, k);
-  q.strokeStyle = '#103a8f';
+  q.strokeStyle = '#86aeff';
   q.lineJoin = q.lineCap = 'round';
   q.lineWidth = 5;
   q.beginPath();
   for (const p of paths) p.forEach(([x, y], i) => (i ? q.lineTo(x, y) : q.moveTo(x, y)));
   q.stroke();
-  q.fillStyle = '#0b2e7a';
   q.lineWidth = 4;
   for (const [x, y] of paths.flatMap((p) => [p[0], p[p.length - 1]])) {
     q.beginPath();
     q.arc(x, y, 5.5, 0, 7);
+    q.globalCompositeOperation = 'destination-out';
     q.fill();
+    q.globalCompositeOperation = 'source-over';
     q.stroke();
   }
   // A ready picture: drawn as lines, the browser would draw all of them again while scrolling
-  return new Promise<string>((done) => c.toBlob((b) => done(`url("${URL.createObjectURL(b!)}")`)));
+  const picture = () => new Promise<string>((done) => c.toBlob((b) => done(`url("${URL.createObjectURL(b!)}")`)));
+  const full = picture();
+  q.globalCompositeOperation = 'destination-in';
+  q.fillStyle = 'rgb(0 0 0 / 0.1)';
+  q.fillRect(0, 0, w, h);
+  return Promise.all([picture(), full]);
 }
